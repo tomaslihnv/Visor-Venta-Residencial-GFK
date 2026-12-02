@@ -1,63 +1,63 @@
 [
   {
     "edificio":"blend apoquindo",
-    "calif_actual":4.68,
-    "calif_previo":4.68,
+    "calif_actual":4.74,
+    "calif_previo":4.74,
     "variacion":0.0,
-    "resenastot":22,
+    "resenastot":27,
     "nuevas_mes":0,
-    "pos_pct":95.5,
-    "neg_pct":4.5
+    "pos_pct":96.3,
+    "neg_pct":3.7
   },
   {
     "edificio":"boldo club de campo",
     "calif_actual":4.85,
     "calif_previo":4.85,
     "variacion":0.0,
-    "resenastot":26,
+    "resenastot":27,
     "nuevas_mes":0,
-    "pos_pct":96.2,
-    "neg_pct":3.8
+    "pos_pct":96.3,
+    "neg_pct":3.7
   },
   {
     "edificio":"collective bustamante",
-    "calif_actual":3.37,
-    "calif_previo":3.37,
+    "calif_actual":3.54,
+    "calif_previo":3.54,
     "variacion":0.0,
-    "resenastot":35,
+    "resenastot":39,
     "nuevas_mes":0,
-    "pos_pct":54.3,
-    "neg_pct":40.0
+    "pos_pct":59.0,
+    "neg_pct":35.9
   },
   {
     "edificio":"collective santiago san francisco",
     "calif_actual":4.91,
     "calif_previo":4.91,
     "variacion":0.0,
-    "resenastot":45,
+    "resenastot":47,
     "nuevas_mes":0,
-    "pos_pct":97.8,
-    "neg_pct":2.2
+    "pos_pct":97.9,
+    "neg_pct":2.1
   },
   {
     "edificio":"edificio brooklyn la florida",
-    "calif_actual":3.91,
-    "calif_previo":3.91,
-    "variacion":0.0,
-    "resenastot":137,
-    "nuevas_mes":0,
+    "calif_actual":3.9,
+    "calif_previo":3.92,
+    "variacion":-0.02,
+    "resenastot":141,
+    "nuevas_mes":1,
     "pos_pct":73.0,
-    "neg_pct":26.3
+    "neg_pct":26.2
   },
   {
     "edificio":"imu san cristóbal",
     "calif_actual":4.35,
     "calif_previo":4.34,
     "variacion":0.01,
-    "resenastot":68,
+    "resenastot":72,
     "nuevas_mes":1,
-    "pos_pct":83.8,
-    "neg_pct":16.2
+    "pos_pct":83.3,
+    "neg_pct":16.7
   },
   {
     "edificio":"insitu echaurren",
@@ -71,123 +71,123 @@
   },
   {
     "edificio":"insitu irarrázaval",
-    "calif_actual":4.66,
+    "calif_actual":4.67,
     "calif_previo":4.7,
     "variacion":-0.04,
-    "resenastot":71,
+    "resenastot":72,
     "nuevas_mes":0,
-    "pos_pct":91.5,
+    "pos_pct":91.7,
     "neg_pct":5.6
   },
   {
     "edificio":"nativo riesco",
-    "calif_actual":3.57,
-    "calif_previo":3.78,
-    "variacion":-0.21,
-    "resenastot":61,
+    "calif_actual":3.52,
+    "calif_previo":3.71,
+    "variacion":-0.19,
+    "resenastot":64,
     "nuevas_mes":0,
-    "pos_pct":65.6,
-    "neg_pct":34.4
+    "pos_pct":64.1,
+    "neg_pct":35.9
   },
   {
     "edificio":"nomad bellet",
-    "calif_actual":4.19,
-    "calif_previo":4.32,
+    "calif_actual":4.22,
+    "calif_previo":4.35,
     "variacion":-0.13,
-    "resenastot":85,
+    "resenastot":88,
     "nuevas_mes":0,
-    "pos_pct":78.8,
-    "neg_pct":18.8
+    "pos_pct":79.5,
+    "neg_pct":18.2
   },
   {
     "edificio":"nomad holley",
-    "calif_actual":4.3,
-    "calif_previo":4.41,
-    "variacion":-0.11,
-    "resenastot":66,
+    "calif_actual":4.35,
+    "calif_previo":4.48,
+    "variacion":-0.13,
+    "resenastot":71,
     "nuevas_mes":0,
-    "pos_pct":81.8,
-    "neg_pct":15.2
+    "pos_pct":83.1,
+    "neg_pct":14.1
   },
   {
     "edificio":"park santiago",
     "calif_actual":4.79,
     "calif_previo":4.93,
     "variacion":-0.13,
-    "resenastot":179,
+    "resenastot":180,
     "nuevas_mes":0,
-    "pos_pct":96.6,
-    "neg_pct":3.4
+    "pos_pct":96.7,
+    "neg_pct":3.3
   },
   {
     "edificio":"ronda santo domingo",
-    "calif_actual":4.61,
-    "calif_previo":4.58,
-    "variacion":0.03,
-    "resenastot":140,
-    "nuevas_mes":0,
-    "pos_pct":90.0,
-    "neg_pct":9.3
+    "calif_actual":4.57,
+    "calif_previo":4.56,
+    "variacion":0.02,
+    "resenastot":143,
+    "nuevas_mes":1,
+    "pos_pct":88.8,
+    "neg_pct":10.5
   },
   {
     "edificio":"soho barrio italia",
-    "calif_actual":4.45,
-    "calif_previo":4.42,
+    "calif_actual":4.47,
+    "calif_previo":4.44,
     "variacion":0.03,
-    "resenastot":141,
+    "resenastot":145,
     "nuevas_mes":0,
-    "pos_pct":85.1,
-    "neg_pct":7.1
+    "pos_pct":85.5,
+    "neg_pct":6.9
   },
   {
     "edificio":"somma asturias",
-    "calif_actual":3.53,
-    "calif_previo":3.53,
+    "calif_actual":3.48,
+    "calif_previo":3.48,
     "variacion":0.0,
-    "resenastot":59,
+    "resenastot":60,
     "nuevas_mes":0,
-    "pos_pct":61.0,
-    "neg_pct":33.9
+    "pos_pct":60.0,
+    "neg_pct":35.0
   },
   {
     "edificio":"somma inés de suárez",
-    "calif_actual":3.48,
-    "calif_previo":3.56,
-    "variacion":-0.08,
-    "resenastot":190,
-    "nuevas_mes":0,
-    "pos_pct":61.6,
-    "neg_pct":36.8
+    "calif_actual":3.5,
+    "calif_previo":3.59,
+    "variacion":-0.09,
+    "resenastot":195,
+    "nuevas_mes":1,
+    "pos_pct":62.1,
+    "neg_pct":36.4
   },
   {
     "edificio":"somma las clarisas",
-    "calif_actual":3.69,
-    "calif_previo":3.69,
+    "calif_actual":4.0,
+    "calif_previo":4.0,
     "variacion":0.0,
-    "resenastot":13,
+    "resenastot":17,
     "nuevas_mes":0,
-    "pos_pct":69.2,
-    "neg_pct":30.8
+    "pos_pct":76.5,
+    "neg_pct":23.5
   },
   {
     "edificio":"somma plaza bustamante",
-    "calif_actual":4.68,
-    "calif_previo":4.64,
-    "variacion":0.04,
-    "resenastot":108,
-    "nuevas_mes":0,
-    "pos_pct":91.7,
-    "neg_pct":8.3
+    "calif_actual":4.65,
+    "calif_previo":4.65,
+    "variacion":0.0,
+    "resenastot":112,
+    "nuevas_mes":1,
+    "pos_pct":91.1,
+    "neg_pct":8.9
   },
   {
     "edificio":"somma plaza ñuñoa",
-    "calif_actual":3.55,
-    "calif_previo":3.55,
+    "calif_actual":3.54,
+    "calif_previo":3.54,
     "variacion":0.0,
-    "resenastot":230,
+    "resenastot":231,
     "nuevas_mes":0,
-    "pos_pct":63.0,
-    "neg_pct":35.7
+    "pos_pct":62.8,
+    "neg_pct":35.9
   },
   {
     "edificio":"somma vista calán",
@@ -204,39 +204,39 @@
     "calif_actual":4.27,
     "calif_previo":4.27,
     "variacion":0.0,
-    "resenastot":139,
+    "resenastot":140,
     "nuevas_mes":0,
-    "pos_pct":82.0,
-    "neg_pct":17.3
+    "pos_pct":82.1,
+    "neg_pct":17.1
   },
   {
     "edificio":"spot residence manquehue",
-    "calif_actual":4.0,
-    "calif_previo":4.0,
+    "calif_actual":4.11,
+    "calif_previo":4.11,
     "variacion":0.0,
-    "resenastot":24,
+    "resenastot":28,
     "nuevas_mes":0,
-    "pos_pct":75.0,
-    "neg_pct":25.0
+    "pos_pct":78.6,
+    "neg_pct":21.4
   },
   {
     "edificio":"switch vespucio",
-    "calif_actual":4.53,
-    "calif_previo":4.53,
+    "calif_actual":4.54,
+    "calif_previo":4.54,
     "variacion":0.0,
-    "resenastot":81,
+    "resenastot":82,
     "nuevas_mes":0,
-    "pos_pct":90.1,
-    "neg_pct":8.6
+    "pos_pct":90.2,
+    "neg_pct":8.5
   },
   {
     "edificio":"the place",
-    "calif_actual":4.36,
-    "calif_previo":4.36,
+    "calif_actual":4.17,
+    "calif_previo":4.17,
     "variacion":0.0,
-    "resenastot":11,
+    "resenastot":12,
     "nuevas_mes":0,
-    "pos_pct":81.8,
-    "neg_pct":18.2
+    "pos_pct":75.0,
+    "neg_pct":25.0
   }
 ]
