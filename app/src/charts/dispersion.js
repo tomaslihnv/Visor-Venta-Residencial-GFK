@@ -3,20 +3,22 @@ import { dec, findCol } from '../lib/util.js';
 import { EVENTOS, PALETA, ROJO, arrastre, caja, etiquetas, fuente, linea, marcaAjustes } from './comun.js';
 
 /**
- * Superficie vs precio, un punto por fila.
- * ops: { y, tipo, fs, prop, tendencia, prediccion, promedio, marcas: [m²], triangulo: {pos} }
+ * Una métrica contra otra (normalmente superficie vs precio), un punto por fila.
+ * ops: { x, y, tipo, fs, prop, tendencia, prediccion, promedio, resumen, marcas: [valor en X], triangulo: {pos} }
  */
 export function graficoDispersion({ filas, columns, cols, visor, mp, mpTipos }, ops) {
-  const cfg = visor.dispersion, mx = cfg.x, my = cfg.y.find(y => y.id === ops.y);
+  const cfg = visor.dispersion, mx = cfg.x.find(x => x.id === ops.x), my = cfg.y.find(y => y.id === ops.y);
   const cx = findCol(columns, mx.cands, true), cy = findCol(columns, my.cands, true);
   if (!cx || !cy) return null;
-  const { fs } = ops, texto = v => `${my.fmt(v)} ${my.unidad}`;
+  const cg = cfg.grupo ? findCol(columns, cfg.grupo) : null;
+  const { fs } = ops, enX = v => `${v.toLocaleString('es-CL')} ${mx.unidad}`, texto = v => `${my.fmt(v)} ${my.unidad}`;
 
   const series = new Map(), puntos = [];
-  for (const r of filas) {
+  const visibles = ops.tipo ? filas.filter(r => visor.tipoDe(r[cols.tipo]) === ops.tipo) : filas;
+  for (const r of visibles) {
     const x = Number(r[cx]), y = Number(r[cy]);
-    if (!(x > 0 && y > 0) || (ops.tipo && visor.tipoDe(r[cols.tipo]) !== ops.tipo)) continue;
-    const s = cfg.porTipologia && cols.tipo ? String(r[cols.tipo] || '—').toUpperCase() : 'Muestras';
+    if (!(x > 0 && y > 0)) continue;
+    const s = cg ? String(r[cg] || '—').trim() : 'Muestras';
     const p = { x, y, label: String(r[cols.proy] ?? '—') };
     if (!series.has(s)) series.set(s, []);
     series.get(s).push(p); puntos.push(p);
@@ -25,7 +27,7 @@ export function graficoDispersion({ filas, columns, cols, visor, mp, mpTipos }, 
 
   const propios = !mp.inSvp ? [] : mpTipos
     .filter(t => !ops.tipo || t.nombre === ops.tipo)
-    .map(t => ({ x: t.sup, y: my.mp(t), label: `${mp.nombre || 'Mi Proyecto'} ${t.nombre}`, nombre: t.nombre }))
+    .map(t => ({ x: mx.mp?.(t), y: my.mp?.(t), label: `${mp.nombre || 'Mi Proyecto'} ${t.nombre}`, nombre: t.nombre }))
     .filter(p => p.x != null && p.y != null);
 
   const datasets = [...series].sort(([a], [b]) => a.localeCompare(b, 'es', { numeric: true })).map(([label, data], i) => ({
@@ -54,7 +56,7 @@ export function graficoDispersion({ filas, columns, cols, visor, mp, mpTipos }, 
     annotations.prom = linea({ yMin: prom, yMax: prom }, `Prom.: ${texto(prom)}`, ROJO, fs);
   }
   for (const m2 of ops.marcas) {
-    annotations[`v${m2}`] = linea({ xMin: m2, xMax: m2, ...(reg && { yMax: recta(m2) }) }, `${m2.toLocaleString('es-CL')} m²`, ROJO, fs, { label: { xAdjust: 4 } });
+    annotations[`v${m2}`] = linea({ xMin: m2, xMax: m2, ...(reg && { yMax: recta(m2) }) }, enX(m2), ROJO, fs, { label: { xAdjust: 4 } });
     if (reg) annotations[`h${m2}`] = linea({ yMin: recta(m2), yMax: recta(m2), xMax: m2 }, texto(recta(m2)), ROJO, fs, { label: { yAdjust: -10 } });
   }
 
@@ -77,7 +79,7 @@ export function graficoDispersion({ filas, columns, cols, visor, mp, mpTipos }, 
       c.beginPath(); c.moveTo(pb, ya); c.lineTo(pb + 20, yc);
       c.setLineDash([3, 3]); c.strokeStyle = '#9ca3af'; c.stroke();
       c.restore();
-      const t = `+1 m²  →  ${reg.m >= 0 ? '+' : ''}${dec(reg.m, 2)} ${my.unidad}`;
+      const t = `+1 ${mx.unidad}  →  ${reg.m >= 0 ? '+' : ''}${Math.abs(reg.m) < 0.1 ? reg.m.toLocaleString('es-CL', { maximumSignificantDigits: 2 }) : dec(reg.m, 2)} ${my.unidad}`;
       const r = caja(c, [t], pb + 24, yc - (fs + 14) / 2, { fs, color: '#1e3a5f', borde: '#d1d5db' });
       zona = { x: pa, y: Math.min(ya, yb, r.y), r: r.x + r.w, b: Math.max(ya, yb, r.y + r.h) };
     },
@@ -108,17 +110,22 @@ export function graficoDispersion({ filas, columns, cols, visor, mp, mpTipos }, 
     },
   };
 
+  const cuadro = {
+    id: 'cuadro',
+    afterDraw({ ctx: c, chartArea: a }) { if (cfg.resumen && ops.resumen) caja(c, cfg.resumen(visibles, columns), a.left + 8, a.top + 8, { fs, color: '#1e3a5f', borde: '#cbd5e1' }); },
+  };
+
   const eje = text => ({ title: { display: true, text, ...fuente(fs) }, ticks: { callback: v => v.toLocaleString('es-CL'), ...fuente(fs) } });
   return {
     type: 'scatter',
     data: { datasets },
-    plugins: [prediccion, triangulo, arrastre(moverTriangulo, etiquetas), marcaAjustes(fs, ops.prop)],
+    plugins: [prediccion, triangulo, cuadro, arrastre(moverTriangulo, etiquetas), marcaAjustes(fs, ops.prop)],
     options: {
       events: EVENTOS,
       plugins: {
         legend: { position: 'top', labels: fuente(fs) },
         tooltip: { filter: i => !i.dataset.showLine, callbacks: {
-          label: ({ raw: d }) => `${d.label}: ${d.x.toLocaleString('es-CL')} m² · ${texto(d.y)}` } },
+          label: ({ raw: d }) => `${d.label}: ${enX(d.x)} · ${texto(d.y)}` } },
         annotation: { annotations },
       },
       scales: { x: eje(mx.label), y: eje(my.label) },

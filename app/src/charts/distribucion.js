@@ -3,7 +3,8 @@ import { adaptativo, findCol } from '../lib/util.js';
 import { EVENTOS, NARANJO, ROJO, alfa, arrastre, caja, etiquetas, fuente, linea, marcaAjustes, negrita, rango } from './comun.js';
 
 /**
- * ops: { metrica, modo: 'acum'|'logn'|'hist', fs, prop, color, relleno, grilla, bins, normal,
+ * Modos: 'acum' percentil → valor, 'cdf' lo mismo con los ejes cambiados (valor → % acumulado), 'logn' e 'hist'.
+ * ops: { metrica, modo, fs, prop, color, relleno, grilla, bins, normal,
  *        verMp, marcas: [{tipo:'pct'|'valor', v, color}], xMin, xMax, yMin, yMax }
  * Venta cuenta unidades (pondera por Disponibles); Renta muestra % de publicaciones + curva de densidad.
  */
@@ -11,7 +12,9 @@ export function graficoDistribucion({ filas, columns, cols, visor, mp, mpTipos }
   const cfg = visor.distribucion, m = cfg.metricas.find(x => x.id === ops.metrica);
   const col = findCol(columns, m.cands, true);
   if (!col) return null;
-  const datos = filas.map(r => [visor.num(r[col]), cols.peso ? Math.max(1, Math.round(Number(r[cols.peso]) || 0)) : 1])
+  // Vacancia o rating vienen repetidos en cada programa del edificio: se cuentan una vez.
+  const muestra = m.porEdificio && cols.proy ? [...new Map(filas.toReversed().map(r => [r[cols.proy], r])).values()] : filas;
+  const datos = muestra.map(r => [visor.num(r[col]), cols.peso ? Math.max(1, Math.round(Number(r[cols.peso]) || 0)) : 1])
     .filter(([v]) => !isNaN(v)).sort((a, b) => a[0] - b[0]);
   if (datos.length < 2) return null;
 
@@ -20,7 +23,7 @@ export function graficoDistribucion({ filas, columns, cols, visor, mp, mpTipos }
   const [xMin, xMax] = rango(ops.xMin, ops.xMax), [yMin, yMax] = rango(ops.yMin, ops.yMax);
   const percentiles = curvaPercentiles(vals);
   const pctDe = v => interpolar(percentiles, v, 'y');
-  const propios = mp.inDistrib && ops.verMp ? mpTipos.map(t => ({ t, v: m.mp(t) })).filter(p => p.v != null) : [];
+  const propios = mp.inDistrib && ops.verMp ? (m.mpProyecto ? [{ t: { id: 'mp', nombre: mp.nombre }, v: m.mpProyecto(mp) }] : mpTipos.map(t => ({ t, v: m.mp?.(t) }))).filter(p => p.v != null) : [];
   const normal = ops.normal ? ajusteNormal(vals, percentiles) : null;
 
   const annotations = {}, plugins = [arrastre(etiquetas), marcaAjustes(fs, ops.prop)];
@@ -30,9 +33,11 @@ export function graficoDistribucion({ filas, columns, cols, visor, mp, mpTipos }
   const curva = (label, data, extra) => ({ type: 'line', label, data, borderColor: color, backgroundColor: 'transparent', pointRadius: 0, borderWidth: 2, tension: 0.25, ...extra });
   const lineaNormal = data => curva(`Normal (μ=${adaptativo(normal.mu)}, σ=${adaptativo(normal.sigma)})`, data, { borderColor: NARANJO, borderDash: [6, 3] });
 
-  if (modo === 'acum') {
-    // Cada referencia se lee en cruz: percentil en X, valor en Y.
+  if (modo === 'acum' || modo === 'cdf') {
+    const inv = modo === 'cdf', ejes = pts => inv ? pts.map(p => ({ x: p.y, y: p.x })) : pts;
+    // Cada referencia se lee en cruz: percentil en un eje, valor en el otro.
     const cruz = (id, pct, v, color, tv, tp, extra) => {
+      if (inv) [pct, v, tv, tp] = [v, pct, tp, tv];
       annotations[`v${id}`] = linea({ xMin: pct, xMax: pct, yMax: v }, tp, color, fs, extra);
       annotations[`h${id}`] = linea({ yMin: v, yMax: v, xMax: pct }, tv, color, fs, extra);
     };
@@ -41,13 +46,12 @@ export function graficoDistribucion({ filas, columns, cols, visor, mp, mpTipos }
       cruz(k.tipo + k.v, pct, v, k.color, texto(v), `P${esPct ? k.v : pct.toFixed(1)}`);
     }
     for (const { t, v } of propios) cruz(`mp${t.id}`, pctDe(v), v, ROJO, `${t.nombre}: ${adaptativo(v)}`, `P${pctDe(v).toFixed(1)}`, { borderWidth: 2 });
-    datasets = [curva(m.label, percentiles, { backgroundColor: alfa(color, 0.12), fill: ops.relleno })];
-    if (normal) datasets.push(lineaNormal(normal.curva));
-    tooltip = { title: i => i[0] ? `P${i[0].raw.x}` : '', label: i => ` ${i.dataset.label}: ${texto(i.raw.y)}` };
-    scales = {
-      x: { type: 'linear', min: 0, max: 100, title: titulo('Percentil (%)'), ticks: { callback: v => v + '%', ...fuente(fs) }, grid },
-      y: { min: yMin, max: yMax, title: titulo(m.label), ticks: { callback: v => v.toLocaleString('es-CL'), ...fuente(fs) }, grid },
-    };
+    datasets = [curva(m.label, ejes(percentiles), { backgroundColor: alfa(color, 0.12), fill: ops.relleno })];
+    if (normal) datasets.push(lineaNormal(ejes(normal.curva)));
+    tooltip = { title: i => i[0] ? `P${i[0].raw[inv ? 'y' : 'x']}` : '', label: i => ` ${i.dataset.label}: ${texto(i.raw[inv ? 'x' : 'y'])}` };
+    const ejePct = { type: 'linear', min: 0, max: 100, title: titulo(inv ? '% de los datos con un valor menor o igual' : 'Percentil (%)'), ticks: { callback: v => v + '%', ...fuente(fs) }, grid };
+    const ejeValor = { type: 'linear', min: inv ? xMin : yMin, max: inv ? xMax : yMax, title: titulo(m.label), ticks: { callback: v => v.toLocaleString('es-CL'), ...fuente(fs) }, grid };
+    scales = inv ? { x: ejeValor, y: ejePct } : { x: ejePct, y: ejeValor };
   } else {
     // Log-normal e histograma: el valor va en X y las referencias son verticales.
     let altura = () => null;

@@ -1,30 +1,30 @@
 // Consultas a Inciti: dibujar un área, elegir una comuna o repetir una consulta
 // recurrente. Los tres caminos terminan en la misma vista previa.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
-import { calcAreaKm2, flattenEntities, queryArea } from '../../../js/api.js';
-import { COMUNAS_RM, contornoComuna } from '../lib/geo.js';
-import { dec, plural } from '../lib/util.js';
-import { dibujarPoligono } from './dibujo.js';
-
-const SelectorComuna = ({ valor, onChange }) => (
-  <select value={valor} aria-label="Comuna" onChange={e => onChange(e.target.value)}>
-    <option value="">-- Selecciona una comuna --</option>
-    {COMUNAS_RM.map(c => <option key={c}>{c}</option>)}
-  </select>
-);
+import { avisar, confirmar } from '../../../shared/aviso.js';
+import { contornoComuna } from '../lib/geo.js';
+import { plural } from '../lib/util.js';
+import { useEscape } from '../lib/teclado.js';
+import { AreaDibujada, PorComuna, SelectorComuna } from './Area.jsx';
+import { CargandoConsulta } from './Cargando.jsx';
+import { Icono } from './Icono.jsx';
+import { Dialogo } from './ui.jsx';
 
 /**
  * pantalla: 'area' | 'comuna' | 'recurrentes'
  * onDatos(filas, entidades) entrega el resultado; onCerrar vuelve a donde estaba.
  */
-export function Consultas({ pantalla, setPantalla, RQ, onDatos, onCerrar }) {
+export function Consultas({ visor, mp, pantalla, setPantalla, RQ, onDatos, onCerrar }) {
   const [paso, setPaso] = useState(null); // { texto } mientras consulta
   const [error, setError] = useState(null);
   const [previa, setPrevia] = useState(null); // { entidades, rq }
   const [rqDibujo, setRqDibujo] = useState(null); // consulta recurrente a la que se le está dibujando el área
   const turno = useRef(0); // descarta respuestas de consultas que el usuario ya abandonó
   useEffect(() => () => { turno.current++; }, []);
+  // El foco entra a la pantalla que se abre y al cerrarla vuelve al botón de la barra.
+  const div = useRef(), [origen] = useState(() => document.activeElement);
+  useEffect(() => { if (!div.current.contains(document.activeElement)) div.current.focus(); }, [pantalla, previa, paso]);
+  useEffect(() => () => { if (document.activeElement === document.body) origen?.focus(); }, [origen]); // al cerrar, el foco vuelve al botón que abrió
 
   async function consultar(obtenerPoligono, rq = null) {
     const n = ++turno.current, vigente = () => n === turno.current;
@@ -34,7 +34,7 @@ export function Consultas({ pantalla, setPantalla, RQ, onDatos, onCerrar }) {
       if (!vigente()) return;
       // El área se guarda antes de consultar, para no perderla si Inciti falla.
       if (rqDibujo) { await RQ.updateQuery(rqDibujo.id, { polygon: poligono }); rq = rqDibujo; setRqDibujo(null); }
-      const entidades = await queryArea({ polygons: [poligono], onProgress: texto => vigente() && setPaso({ texto }) });
+      const entidades = await visor.api.queryArea({ polygons: [poligono], onProgress: texto => vigente() && setPaso({ texto }) });
       if (!vigente()) return;
       if (!entidades.length) throw new Error('No hay proyectos dentro del área consultada.');
       setPrevia({ entidades, rq });
@@ -47,8 +47,8 @@ export function Consultas({ pantalla, setPantalla, RQ, onDatos, onCerrar }) {
   }
 
   function cargar(sel) {
-    const filas = flattenEntities(sel);
-    if (!filas.length) { setError('Los proyectos seleccionados no tienen datos de venta disponibles.'); return; }
+    const filas = visor.api.flattenEntities(sel);
+    if (!filas.length) { setError('Los proyectos seleccionados no tienen datos disponibles.'); return; }
     if (previa.rq && RQ.isOwner(previa.rq))
       RQ.updateQuery(previa.rq.id, { rememberedSelection: sel.map(clave), lastRunAt: new Date().toISOString() })
         .catch(err => console.error('[Consultas recurrentes]', err));
@@ -58,123 +58,65 @@ export function Consultas({ pantalla, setPantalla, RQ, onDatos, onCerrar }) {
   const volver = () => {
     if (rqDibujo) { setRqDibujo(null); setPantalla('recurrentes'); } else onCerrar();
   };
+  const cancelar = () => { turno.current++; setPaso(null); };
+  useEscape(() => paso ? cancelar() : previa ? setPrevia(null) : volver());
   const ejecutar = rq => {
     if (rq.type === 'comuna') consultar(() => contornoComuna(rq.comuna), rq);
     else if (rq.polygon?.length >= 3) consultar(async () => rq.polygon, rq);
     else redibujar(rq);
   };
+  const soloGuardar = pts => RQ.updateQuery(rqDibujo.id, { polygon: pts }).then(volver, err => setError(err.message));
   const redibujar = rq => { setRqDibujo(rq); setPantalla('area'); };
 
   return (
-    <div className="consultas">
-      {error && <div className="consulta-error" role="alert">{error}<button type="button" aria-label="Cerrar" onClick={() => setError(null)}>×</button></div>}
-      {paso && <div className="rq-loading-overlay">
-        <div className="rq-loading-scene"><div className="rq-skyline">{[1, 2, 3, 4, 5, 6, 7].map(i => <span key={i} />)}</div><div className="rq-scanline" /><div className="rq-pin">📍</div></div>
-        <p className="rq-loading-text">{paso.texto}</p>
-        <button type="button" className="area-btn cancel" onClick={() => { turno.current++; setPaso(null); }}>Cancelar</button>
-      </div>}
-      {previa ? <VistaPrevia key={pantalla} {...previa} onVolver={() => setPrevia(null)} onCargar={cargar} />
-        : pantalla === 'recurrentes' ? <Recurrentes RQ={RQ} onEjecutar={ejecutar} onRedibujar={redibujar} onVolver={onCerrar} onError={setError} />
-          : <Area key={pantalla} comuna={pantalla === 'comuna'} titulo={rqDibujo?.label} onConsultar={consultar} onVolver={volver} />}
-    </div>
-  );
-}
-
-function Area({ comuna, titulo, onConsultar, onVolver }) {
-  const div = useRef(), mapa = useRef(), dibujo = useRef();
-  const [vertices, setVertices] = useState(null); // null = sin dibujar; número = dibujando
-  const [pol, setPol] = useState(null), [nombre, setNombre] = useState('');
-
-  useEffect(() => {
-    const m = mapa.current = L.map(div.current, { doubleClickZoom: false }).setView([-33.45, -70.65], 11);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(m);
-    if (titulo) dibujar();
-    return () => { dibujo.current?.cancelar(); m.remove(); };
-  }, []);
-
-  useEffect(() => {
-    if (!pol) return;
-    const capa = L.polygon(pol, { color: '#3b82f6', weight: 2, fillOpacity: 0.12 }).addTo(mapa.current);
-    mapa.current.fitBounds(capa.getBounds(), { padding: [40, 40] });
-    return () => capa.remove();
-  }, [pol]);
-
-  function dibujar() {
-    dibujo.current?.cancelar();
-    setPol(null); setVertices(0);
-    dibujo.current = dibujarPoligono(mapa.current, { onCambio: setVertices, onListo: p => { dibujo.current = null; setVertices(null); setPol(p); } });
-  }
-  function borrar() { dibujo.current?.cancelar(); dibujo.current = null; setVertices(null); setPol(null); }
-
-  const estado = pol ? <><strong>Área: {dec(calcAreaKm2(pol), 1)} km²</strong> ({pol.length} vértices)</>
-    : vertices == null ? <>Haz clic en <strong>Dibujar zona</strong> para comenzar.</>
-      : vertices === 0 ? 'Haz clic en el mapa para agregar el primer vértice.'
-        : <><strong>{plural(vertices, 'vértice')}</strong>{vertices < 3 ? ' · Sigue agregando (mínimo 3).' : ' · Clic en el primer punto para cerrar.'}</>;
-
-  return (
-    <div className="area-consulta">
-      <div ref={div} className="mapa-lienzo" />
-      {comuna ? (
-        <div className="comuna-query-panel comuna-flotante">
-          <div className="comuna-query-title">Consultar por comuna (RM)</div>
-          <div className="comuna-query-row"><SelectorComuna valor={nombre} onChange={setNombre} /></div>
-          <div className="comuna-query-row">
-            <button type="button" className="area-btn primary" disabled={!nombre} onClick={() => onConsultar(async () => { const p = await contornoComuna(nombre); setPol(p); return p; })}>Consultar</button>
-            <button type="button" className="area-btn cancel" onClick={onVolver}>Cerrar</button>
-          </div>
-        </div>
-      ) : (
-        <div className="area-draw-bar">
-          <span className="area-draw-status">{titulo && <strong>{titulo} · </strong>}{estado}</span>
-          <div className="area-draw-divider" />
-          <button type="button" className="area-btn primary" disabled={vertices != null} onClick={dibujar}>{pol ? 'Redibujar' : 'Dibujar zona'}</button>
-          <button type="button" className="area-btn" disabled={!pol && vertices == null} onClick={borrar}>Borrar</button>
-          <button type="button" className="area-btn" disabled={!(vertices >= 3)} onClick={() => dibujo.current.cerrar()}>Cerrar polígono</button>
-          <button type="button" className="area-btn primary" disabled={!pol} onClick={() => onConsultar(async () => pol)}>Consultar Inciti</button>
-          <button type="button" className="area-btn cancel" onClick={onVolver}>Cancelar</button>
-        </div>
-      )}
+    <div className="consultas" ref={div} tabIndex={-1}>
+      {error && <div className="consulta-error" role="alert">{error}<button type="button" aria-label="Cerrar" onClick={() => setError(null)}><Icono n="cerrar" /></button></div>}
+      {paso && <CargandoConsulta texto={paso.texto} onCancelar={cancelar} />}
+      {previa ? <VistaPrevia visor={visor} {...previa} onVolver={() => setPrevia(null)} onCargar={cargar} />
+        : pantalla === 'recurrentes' ? <Recurrentes RQ={RQ} onEjecutar={ejecutar} onRedibujar={redibujar} onVolver={onCerrar} />
+          : pantalla === 'comuna' ? <PorComuna onConsultar={consultar} onVolver={volver} />
+            : <AreaDibujada guardada={rqDibujo && { titulo: rqDibujo.label, polygon: rqDibujo.polygon }} mp={mp} onVolver={volver}
+              onConsultar={pts => consultar(async () => pts)} onGuardar={rqDibujo ? soloGuardar : null} />}
     </div>
   );
 }
 
 const clave = e => String(e.id || e.name);
 const comunaDe = e => e.location?.commune || e.location?.comuna || '';
-const duenoDe = e => e.developer || e.owner || '';
 const unicos = (xs, f) => [...new Set(xs.map(f))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
 
-function VistaPrevia({ entidades, rq, onVolver, onCargar }) {
+function VistaPrevia({ visor, entidades, rq, onVolver, onCargar }) {
   const [sel, setSel] = useState(() => new Set(rq?.rememberedSelection ?? entidades.map(clave)));
-  const [f, setF] = useState({ nombre: '', comuna: '', dueno: '' });
+  const [f, setF] = useState({ nombre: '' }); // { nombre, [índice de columna]: valor }
+  const columnas = [['Comuna', 'Todas las comunas', comunaDe], ...visor.api.previa];
   const visibles = useMemo(() => entidades.filter(e => (e.name ?? '').toLowerCase().includes(f.nombre.trim().toLowerCase())
-    && (!f.comuna || comunaDe(e) === f.comuna) && (!f.dueno || duenoDe(e) === f.dueno)), [entidades, f]);
+    && columnas.every(([, , de], i) => !f[i] || de(e) === f[i])), [entidades, f]);
   const elegidas = entidades.filter(e => sel.has(clave(e)));
   const marcar = (es, si) => setSel(s => { const n = new Set(s); for (const e of es) n[si ? 'add' : 'delete'](clave(e)); return n; });
-  const lista = (k, todas, opciones) => <select aria-label={todas} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })}><option value="">{todas}</option>{opciones.map(o => <option key={o}>{o}</option>)}</select>;
   return (
     <div className="previa">
       <div className="rq-header">
         <div><h2>Inciti encontró {plural(entidades.length, 'proyecto')}</h2><p className="hint">Elige cuáles cargar en el visor. {rq?.rememberedSelection && 'Se marcaron los de la última vez.'}</p></div>
         <div className="rq-header-actions">
           <button type="button" className="area-btn cancel" onClick={onVolver}>Volver</button>
-          <button type="button" className="area-btn primary" disabled={!elegidas.length} onClick={() => onCargar(elegidas)}>Cargar {elegidas.length}</button>
+          <button type="button" className="area-btn primary" autoFocus disabled={!elegidas.length} onClick={() => onCargar(elegidas)}>Cargar {elegidas.length}</button>
         </div>
       </div>
       <div className="previa-filtros">
-        <input type="text" placeholder="Filtrar por nombre…" aria-label="Filtrar por nombre" value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} />
-        {lista('comuna', 'Todas las comunas', unicos(entidades, comunaDe))}
-        {lista('dueno', 'Todas las inmobiliarias', unicos(entidades, duenoDe))}
+        <input type="search" placeholder="Filtrar por nombre…" aria-label="Filtrar por nombre" value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} />
+        {columnas.map(([col, todas, de], i) => <select key={col} aria-label={col} value={f[i] ?? ''} onChange={e => setF({ ...f, [i]: e.target.value })}>
+          <option value="">{todas}</option>{unicos(entidades, de).map(o => <option key={o}>{o}</option>)}</select>)}
       </div>
       <div className="table-wrap">
         <table>
           <thead><tr>
             <th><input type="checkbox" aria-label="Marcar todos los visibles" checked={visibles.length > 0 && visibles.every(e => sel.has(clave(e)))} onChange={e => marcar(visibles, e.target.checked)} /></th>
-            <th>Edificio</th><th>Comuna</th><th>Inmobiliaria</th>
+            <th>Proyecto</th>{columnas.map(([c]) => <th key={c}>{c}</th>)}
           </tr></thead>
           <tbody>{visibles.map(e => (
             <tr key={clave(e)} className="clicable" onClick={() => marcar([e], !sel.has(clave(e)))}>
               <td><input type="checkbox" aria-label={e.name} checked={sel.has(clave(e))} onClick={ev => ev.stopPropagation()} onChange={ev => marcar([e], ev.target.checked)} /></td>
-              <td><strong>{e.name || '—'}</strong></td><td>{comunaDe(e) || '—'}</td><td>{duenoDe(e) || '—'}</td>
+              <td><strong>{e.name || '—'}</strong></td>{columnas.map(([c, , de]) => <td key={c}>{de(e) || '—'}</td>)}
             </tr>))}</tbody>
         </table>
       </div>
@@ -182,7 +124,7 @@ function VistaPrevia({ entidades, rq, onVolver, onCargar }) {
   );
 }
 
-function Recurrentes({ RQ, onEjecutar, onRedibujar, onVolver, onError }) {
+function Recurrentes({ RQ, onEjecutar, onRedibujar, onVolver }) {
   const [todas, setTodas] = useState(RQ.getQueries()), [dueno, setDueno] = useState(null), [form, setForm] = useState(null);
   useEffect(() => RQ.onChange(q => setTodas([...q])), [RQ]);
   const nombreDueno = q => q.ownerName || q.ownerEmail || 'otro usuario';
@@ -191,6 +133,7 @@ function Recurrentes({ RQ, onEjecutar, onRedibujar, onVolver, onError }) {
 
   const guardar = async e => {
     e.preventDefault();
+    const boton = e.currentTarget.querySelector('.primary');
     const { id, type } = form, label = form.label.trim(), comuna = type === 'comuna' ? form.comuna : null;
     setForm({ ...form, guardando: true });
     try {
@@ -200,9 +143,9 @@ function Recurrentes({ RQ, onEjecutar, onRedibujar, onVolver, onError }) {
         if (type === 'polygon') return onRedibujar(nueva);
       }
       setForm(null);
-    } catch (err) { onError(err.message); setForm({ ...form, guardando: false }); }
+    } catch (err) { avisar(boton, err.message); setForm({ ...form, guardando: false }); }
   };
-  const eliminar = q => confirm(`¿Eliminar la consulta recurrente "${q.label}"?`) && RQ.deleteQuery(q.id).catch(err => onError(err.message));
+  const eliminar = async (q, boton) => await confirmar(boton, `¿Eliminar la consulta recurrente "${q.label}"?`, 'Eliminar') && RQ.deleteQuery(q.id).catch(err => avisar(boton, err.message));
 
   return (
     <div className="recurrentes">
@@ -226,29 +169,28 @@ function Recurrentes({ RQ, onEjecutar, onRedibujar, onVolver, onError }) {
               </p>
               <div className="rq-card-actions">
                 {!(sinArea && !mia) && <button type="button" className="area-btn primary" onClick={() => onEjecutar(q)}>{sinArea ? 'Dibujar área' : 'Consultar'}</button>}
-                {mia && q.type === 'polygon' && !sinArea && <button type="button" className="area-btn" onClick={() => onRedibujar(q)}>Redibujar área</button>}
+                {mia && q.type === 'polygon' && !sinArea && <button type="button" className="area-btn" onClick={() => onRedibujar(q)}>Ajustar área</button>}
                 {mia && <button type="button" className="area-btn" onClick={() => setForm({ id: q.id, label: q.label, type: q.type, comuna: q.comuna ?? '' })}>Editar</button>}
-                {mia && <button type="button" className="area-btn cancel" onClick={() => eliminar(q)}>Eliminar</button>}
+                {mia && <button type="button" className="area-btn cancel" onClick={e => eliminar(q, e.currentTarget)}>Eliminar</button>}
               </div>
             </div>
           );
         })}
-        <button type="button" className="rq-card-add" onClick={() => setForm({ label: '', type: 'comuna', comuna: '' })}>+ Nueva consulta</button>
+        <button type="button" className="rq-card-add" onClick={() => setForm({ label: '', type: 'comuna', comuna: '' })}><Icono n="mas" /> Nueva consulta</button>
       </div>
-      {form && <div className="velo" onKeyDown={e => e.key === 'Escape' && setForm(null)}>
-        <form className="comuna-query-panel formulario" onSubmit={guardar} role="dialog" aria-modal="true">
-          <div className="comuna-query-title">{form.id ? 'Editar' : 'Nueva'} consulta recurrente</div>
+      {form && <Dialogo titulo={`${form.id ? 'Editar' : 'Nueva'} consulta recurrente`} onCerrar={() => setForm(null)}>
+        <form className="formulario" onSubmit={guardar}>
           <label className="mp-field"><span className="mp-label">Nombre</span>
             <input className="mp-input" autoFocus required pattern=".*\S.*" placeholder="Ej: Las Condes, o Torre X + comparables" value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} /></label>
           <div className="opciones-tipo">{[['comuna', 'Comuna'], ['polygon', 'Área dibujada']].map(([v, t]) => <label key={v}><input type="radio" name="tipo" checked={form.type === v} onChange={() => setForm({ ...form, type: v })} /> {t}</label>)}</div>
           {form.type === 'comuna' ? <div className="comuna-query-row"><SelectorComuna valor={form.comuna} onChange={comuna => setForm({ ...form, comuna })} /></div>
-            : <p className="hint">{form.id ? 'El área se cambia con "Redibujar área".' : 'Al guardar te pediremos dibujar el área en el mapa.'}</p>}
+            : <p className="hint">{form.id ? 'El área se cambia con "Ajustar área".' : 'Al guardar te pediremos dibujar el área en el mapa.'}</p>}
           <div className="comuna-query-row fin">
             <button type="button" className="area-btn cancel" onClick={() => setForm(null)}>Cancelar</button>
-            <button className="area-btn primary" disabled={form.guardando || (form.type === 'comuna' && !form.comuna)}>Guardar</button>
+            <button className="area-btn primary" disabled={form.guardando || (form.type === 'comuna' && !form.comuna)}>{form.guardando ? 'Guardando…' : 'Guardar'}</button>
           </div>
         </form>
-      </div>}
+      </Dialogo>}
     </div>
   );
 }

@@ -8,5 +8,5 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   optimizeDeps: { entries: ['app/*.html'] },
-  build: { rollupOptions: { input: ['app/venta.html', 'app/renta.html'] } },
+  build: { rollupOptions: { input: ['venta', 'renta', 'multifamily', 'oficinas', 'bodegas', 'parquesindustriales', 'stripcenters', 'suelos', 'barrio'].map(v => `app/${v}.html`) } },
 });

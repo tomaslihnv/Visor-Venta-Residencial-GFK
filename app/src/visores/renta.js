@@ -82,7 +82,7 @@ export default {
   },
 
   proyectos: [M.renta, M.ufm2, M.util, M.gastos, M.cant],
-  dispersion: { x: M.util, y: [M.renta, M.ufm2], porTipologia: true, tendencia: true },
+  dispersion: { x: [M.util], y: [M.renta, M.ufm2], grupo: ['tipologia'], tendencia: true },
   distribucion: { metricas: [M.renta, M.ufm2, M.util], modos: [['acum', 'Acumulada'], ['hist', 'Densidad'], ['logn', 'Log-normal']], enPorcentaje: true },
 
   comparativa: {

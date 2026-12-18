@@ -5,6 +5,7 @@ import { FRESH_COL } from '../lib/filtros.js';
 import { descargarExcel } from '../lib/excel.js';
 import { monthKeyToQuarter, ordenTipologia, plural, quarterSortKey } from '../lib/util.js';
 import { PanelGrafico } from './Graficos.jsx';
+import { Icono } from './Icono.jsx';
 import { Boton, Selector, useOpciones } from './ui.jsx';
 
 const SoloApi = () => <p className="hint">Esta vista solo está disponible para proyectos consultados a Inciti (por área, comuna o consulta recurrente): el Excel no trae el histórico mensual.</p>;
@@ -114,6 +115,6 @@ export function Absorcion({ ctx }) {
       <Boton activo={!sel.length} onClick={() => setSel([])}>Todas</Boton>
       {tipos.map(t => <Boton key={t} activo={sel.includes(t)} onClick={() => setSel(sel.includes(t) ? sel.filter(x => x !== t) : [...sel, t])}>{t}</Boton>)}
     </div>
-    <button type="button" className="ctrl-opts-btn" disabled={!tipos.length} title="Una hoja por tipología, con la serie mensual" onClick={exportar}>⇩ Exportar XLSX</button>
+    <button type="button" className="ctrl-opts-btn" disabled={!tipos.length} title="Una hoja por tipología, con la serie mensual" onClick={exportar}><Icono n="bajar" /> Exportar XLSX</button>
   </>} />;
 }

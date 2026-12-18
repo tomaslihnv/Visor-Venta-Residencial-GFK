@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { calcularComparativa, soloStudio, tipoDelProyecto } from '../lib/comparativa.js';
 import { csv } from '../lib/excel.js';
-import { copiarTabla } from '../lib/portapapeles.js';
+import { htmlTabla } from '../lib/portapapeles.js';
 import { descargar, dec, fmt, plural } from '../lib/util.js';
-import { BotonCopiar, Th, useOpciones } from './ui.jsx';
+import { BotonCopiarTabla } from './Copiar.jsx';
+import { Icono } from './Icono.jsx';
+import { Th, useOpciones } from './ui.jsx';
 
 /** Nota al pie de la tabla copiada: con qué corte se calculó la velocidad de venta. */
 function notaVelocidad(umbral) {
@@ -20,12 +22,12 @@ function Vs({ mp, prom, className }) {
 export function Resumen({ ctx, F, umbral, setUmbral }) {
   const tabla = useRef(), { filas, columns, cols, visor, mp, orden } = ctx;
   const t = useMemo(() => calcularComparativa(filas, columns, cols, visor, orden), [filas, columns, cols, visor, orden]);
-  const conApi = ctx.entidades.length > 0;
+  const conApi = ctx.entidades.length > 0 && !!cols.vel; // solo Venta mide velocidad
   const bloques = t.tipos.length ? t.tipos : [null];
   const propio = bloques.map(b => b ? tipoDelProyecto(mp, b, F) : mp.tipologias[0]);
   const clase = m => `comp-num${m === 0 ? ' comp-sep' : ''}`;
   const val = (v, f) => v == null ? '—' : f(v);
-  const numerado = orden.size > 0;
+  const numerado = orden.size > 0 && !visor.comparativa.por;
 
   return (
     <>
@@ -40,7 +42,7 @@ export function Resumen({ ctx, F, umbral, setUmbral }) {
           </span>
           <span className="vel-umbral-text">vendido</span>
         </div> : <div />}
-        <BotonCopiar accion={() => copiarTabla(tabla.current, conApi ? notaVelocidad(umbral) : '')}>Copiar tabla</BotonCopiar>
+        <BotonCopiarTabla html={() => htmlTabla(tabla.current, conApi ? notaVelocidad(umbral) : '')} />
       </div>
       <div className="comp-container"><div className="comp-wrap">
         <table className="comp-table" ref={tabla}>
@@ -51,7 +53,7 @@ export function Resumen({ ctx, F, umbral, setUmbral }) {
             </tr>
             <tr className="comp-head-sub">
               {numerado && <th className="comp-th-num">N°</th>}
-              <th className="comp-th-label">{cols.proy}</th>
+              <th className="comp-th-label">{t.por}</th>
               {t.info.map(i => <Th key={i.label} ayuda={i.ayuda} className={`comp-th-label${i.texto ? '' : ' comp-num'}`}>{i.label}</Th>)}
               {bloques.map(b => t.metricas.map((m, k) => <Th key={b + m.label} ayuda={m.ayuda} className={`comp-th-metric ${clase(k)}`}>{m.label}</Th>))}
             </tr>
@@ -120,11 +122,11 @@ export function Datos({ ctx, search, setSearch }) {
   return (
     <>
       <div className="panel-toolbar">
-        <input type="text" placeholder="Buscar en la tabla…" aria-label="Buscar en la tabla" value={search} onChange={e => setSearch(e.target.value)} />
+        <input id="buscar-tabla" type="search" placeholder="Buscar en la tabla…" aria-label="Buscar en la tabla" value={search} onChange={e => setSearch(e.target.value)} />
         <div className="toolbar-right">
           <span className="muted">{plural(filas.length, 'fila')}</span>
           <button type="button" className="primary-btn" disabled={!filas.length}
-            onClick={() => descargar(csv(ctx.columns.map(c => c.name), filas), `datos_filtrados_${Date.now()}.csv`, 'text/csv;charset=utf-8')}>Exportar CSV</button>
+            onClick={() => descargar(csv(ctx.columns.map(c => c.name), filas), `datos_filtrados_${Date.now()}.csv`, 'text/csv;charset=utf-8')}><Icono n="bajar" /> Exportar CSV</button>
         </div>
       </div>
       <div className="table-wrap">

@@ -39,15 +39,17 @@ const fuera = (v, r) => r && (
 
 export function aplicarFiltros(rows, defs, F, { search = '', tipoCol, tipoDe, proyCol } = {}) {
   const q = search.trim().toLowerCase();
+  const pasa = (d, sel, v) => sel.has(v) || (d.key === 'tipologia' && sel.has('S') && fmtTipo(v) === '1D');
+  // Con todo marcado no hay nada que filtrar: las filas sin ese dato tampoco se pierden.
   const multis = defs.filter(d => d.type === 'multi' && F.multi[d.key]?.length)
-    .map(d => [d, new Set(F.multi[d.key])]);
+    .map(d => [d, new Set(F.multi[d.key])])
+    .filter(([d, sel]) => rows.some(r => { const v = valorMulti(d, r[d.col]); return v != null && v !== '' && !pasa(d, sel, v); }));
   const excluidos = new Set(F.excluidos);
   return rows.filter(row => {
     if (q && !Object.values(row).join(' ').toLowerCase().includes(q)) return false;
     if (excluidos.size && proyCol && excluidos.has(String(row[proyCol] ?? '').trim())) return false;
     for (const [d, sel] of multis) {
-      const v = valorMulti(d, row[d.col]);
-      if (!sel.has(v) && !(d.key === 'tipologia' && sel.has('S') && fmtTipo(v) === '1D')) return false;
+      if (!pasa(d, sel, valorMulti(d, row[d.col]))) return false;
     }
     for (const d of defs) {
       if (d.type === 'rango' && fuera(num(row[d.col]), F.ranges[d.key])) return false;
@@ -90,6 +92,7 @@ export function limitesPorTipo(rows, col, tipoCol, tipoDe) {
 export function serializar(F) {
   return {
     multi: F.multi, ranges: F.ranges, supRanges: F.supRanges,
+    slider: F.ranges, // el mismo dato, con el nombre que leen los visores Multifamily y Oficinas antiguos
     excludedProyectos: F.excluidos.length ? F.excluidos : null,
   };
 }
@@ -97,6 +100,7 @@ export function serializar(F) {
 /** Aplica un filtro guardado sobre F, tolerando categorías o valores que ya no existen en los datos. */
 export function cargar(F, data, defs, rows) {
   const out = { ...F, multi: { ...F.multi }, ranges: { ...F.ranges }, supRanges: {} };
+  const rangos = data.ranges ?? data.slider;
   for (const d of defs) {
     if (d.type === 'multi' && data.multi?.[d.key]) {
       const guardados = new Set(data.multi[d.key].map(String));
@@ -104,8 +108,8 @@ export function cargar(F, data, defs, rows) {
       const sel = ops.filter(o => guardados.has(String(o)));
       out.multi[d.key] = sel.length === ops.length ? [] : sel;
     }
-    if (d.type.startsWith('rango') && data.ranges?.[d.key]) {
-      const { min = null, max = null } = data.ranges[d.key];
+    if (d.type.startsWith('rango') && rangos?.[d.key]) {
+      const { min = null, max = null } = rangos[d.key];
       out.ranges[d.key] = { min, max };
     }
   }

@@ -1,17 +1,19 @@
-import { mediana } from '../lib/estadistica.js';
-import { findCol, promedioPonderado } from '../lib/util.js';
+import { mediana, medianaPonderada } from '../lib/estadistica.js';
+import { findCol, num, promedioPonderado } from '../lib/util.js';
 import { COLOR_BARRA, COLOR_MP, ROJO, caja, fuente, marcaAjustes, negrita, rango } from './comun.js';
 
-/** Barras por proyecto. ops: { metrica, fs, prop, mediana, vertical, yMin, yMax } */
+/** Barras por proyecto, o por ops.grupo si el visor permite agrupar por otra columna. ops: { metrica, fs, prop, mediana, vertical, yMin, yMax } */
 export function graficoProyectos({ filas, columns, cols, visor, mp, mpTipos }, ops) {
   const m = visor.proyectos.find(x => x.id === ops.metrica);
   const cuenta = m.agg === 'cuenta', suma = m.agg === 'suma';
   const col = cuenta ? null : findCol(columns, m.cands, true);
-  if (!cols.proy || (!cuenta && !col)) return null;
+  const por = ops.grupo ? findCol(columns, [ops.grupo]) : cols.proy;
+  if (!por || (!cuenta && !col)) return null;
 
-  const grupos = new Map();
+  const grupos = new Map(), stock = new Map();
   for (const r of filas) {
-    const p = String(r[cols.proy] ?? '').trim(), v = cuenta ? 1 : visor.num(r[col]);
+    const p = String(r[por] ?? '').trim(), v = cuenta ? 1 : visor.num(r[col]);
+    if (p && visor.medianaPorStock) stock.set(p, (stock.get(p) ?? 0) + (num(r[cols.stock]) || 0));
     if (!p || isNaN(v)) continue;
     if (!grupos.has(p)) grupos.set(p, []);
     grupos.get(p).push([v, Number(r[cols.peso]) || 1]);
@@ -19,11 +21,14 @@ export function graficoProyectos({ filas, columns, cols, visor, mp, mpTipos }, o
   const barras = [...grupos].map(([nombre, pares]) => ({
     nombre, v: cuenta || suma ? pares.reduce((s, [v]) => s + v, 0) : promedioPonderado(pares),
   }));
-  const med = ops.mediana ? mediana(barras.map(b => b.v)) : null; // sin incluir Mi Proyecto
+  const med = !ops.mediana ? null // sin incluir Mi Proyecto
+    : visor.medianaPorStock && cols.stock ? medianaPonderada(barras.map(b => [b.v, stock.get(b.nombre)])) : mediana(barras.map(b => b.v));
 
   let mpVal = null;
-  if (mp.inProy && mp.nombre && m.mp) {
-    mpVal = promedioPonderado(mpTipos.map(t => [m.mp(t), Number(t.cantidad) || 0]));
+  if (mp.inProy && mp.nombre && (m.mp || m.mpProyecto)) {
+    mpVal = m.mpProyecto ? m.mpProyecto(mp)
+      : suma ? mpTipos.reduce((s, t) => s + (m.mp(t) ?? 0), 0) || null
+        : promedioPonderado(mpTipos.map(t => [m.mp(t), Number(t.cantidad) || 0]));
     if (mpVal != null) barras.push({ nombre: mp.nombre, v: mpVal, mp: true });
   }
   barras.sort((a, b) => b.v - a.v);
@@ -65,7 +70,7 @@ export function graficoProyectos({ filas, columns, cols, visor, mp, mpTipos }, o
         if (med == null) return;
         const { ctx: c, chartArea: a, scales } = chart, y = scales.y.getPixelForValue(med);
         if (y < a.top || y > a.bottom) return;
-        const lineas = [`Mediana: ${m.fmt(med)} ${m.unidad}`.trim()];
+        const lineas = [`Mediana${visor.medianaPorStock && cols.stock ? ' (por stock)' : ''}: ${m.fmt(med)} ${m.unidad}`.trim()];
         if (mpVal > 0 && med !== mpVal) {
           const d = (med - mpVal) / mpVal * 100;
           lineas.push(`(${Math.round(Math.abs(d))}% ${d > 0 ? 'mayor' : 'menor'} al proyecto)`);

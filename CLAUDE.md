@@ -44,11 +44,22 @@ js/
 
 ## Versión React (`app/`)
 
-Reescritura en curso con Vite (Venta y Renta listos; los visores de la raíz siguen siendo los publicados y no se tocan desde acá).
+Reescritura con Vite. Los nueve visores ya están acá, pero los de la raíz siguen siendo los publicados y no se tocan desde acá.
 
-- `app/src/visores/*.js` — config de cada visor: columnas, filtros, KPIs, métricas. **Lo específico de un visor va acá.**
+- `app/src/visores/*.js` — config de cada visor: columnas, filtros, KPIs, métricas. **Lo específico de un visor va acá.** Bodegas, Parques, Strip Centers y Suelos comparten `comerciales.js`; Barrio es una pantalla propia (`components/Barrio.jsx`).
 - `app/src/components/` — interfaz común; `app/src/charts/` — configuraciones de Chart.js; `app/src/lib/` — lógica sin DOM.
-- `App.jsx` calcula `ctx` una vez y todas las pestañas lo reciben. Copiar imagen/tabla: solo `lib/portapapeles.js`.
+- `main.jsx` cambia de visor sin recargar la página: nada a nivel de módulo puede suponer un solo visor. Datos y filtros de cada uno viven en `sesion` (`App.jsx`).
+- Nada de `alert`/`confirm`/`prompt`: `shared/aviso.js` (`avisar`, `confirmar`, `pedir`) los muestra junto al botón.
+- `lib/consejos.js`: mini tutorial de la pantalla de carga; si cambias un botón, revisa su consejo.
+- `components/bases.jsx` — mapas base de todos los mapas; la elección se guarda en `localStorage`.
+- Visor nuevo: su config en `visores/`, su `app/<id>.html`, y agregarlo en `VISORES` y `NAV` (`main.jsx`) y en `vite.config.js`.
+- Animaciones: al final de `app.css`, dentro de `prefers-reduced-motion: no-preference`.
+- `App.jsx` calcula `ctx` una vez y todas las pestañas lo reciben. Copiar imagen/tabla: `components/Copiar.jsx` (ventana con vista previa) sobre `lib/portapapeles.js`.
+- Íconos: solo `components/Icono.jsx`, nunca emojis. Agregar/quitar algo de un gráfico o mapa: `Capa` (`ui.jsx`), en la prop `capas` de `PanelGrafico`; `controles` es para qué se grafica.
+- `<select>` ya viene con estilo desde `app.css`; no darle uno propio.
+- El menú de mercados (`main.jsx`) llega a cada pantalla en la prop `menu`.
+- `components/dibujo.js` — editor de áreas único (consulta a Inciti y "Seleccionar zona").
+- `lib/teclado.js` — todo el teclado: cada pantalla que se abre usa `useEscape`; atajos con `useAtajos` y se anotan en la ayuda (`?`) de `App.jsx`.
 - Reusa `shared/` (login, Firestore) y `styles/`. El formato de los filtros guardados es el mismo de los visores antiguos: no cambiarlo.
 
 ## Cómo crear un visor nuevo

@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { norm } from './util.js';
 
 const hoja = (wb, nombre) => XLSX.utils.sheet_to_json(wb.Sheets[nombre], { defval: '', raw: true });
 
@@ -17,6 +18,9 @@ export async function abrirExcel(file) {
   };
 }
 
+/** Texto CSV → filas, con todos los valores como texto. */
+export const leerCsv = texto => hoja(XLSX.read(texto, { type: 'string', raw: true }), 'Sheet1');
+
 /** hojas: { nombre: filas[] } */
 export function descargarExcel(hojas, archivo) {
   const wb = XLSX.utils.book_new();
@@ -32,4 +36,19 @@ export function csv(columns, rows) {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return '\ufeff' + [columns.map(q).join(','), ...rows.map(r => columns.map(c => q(r[c])).join(','))].join('\n');
+}
+
+/** Encabezados del Excel → nombres internos. Si dos columnas apuntan al mismo nombre, manda la que trae dato. */
+export function normalizar(filas, renombres) {
+  const mapa = new Map(Object.entries({ ...renombres, 'Latitud': '__lat', 'Longitud': '__lng' }).map(([k, v]) => [norm(k), v]));
+  return filas.map(r => {
+    const out = {};
+    for (const [k, v] of Object.entries(r)) {
+      const n = mapa.get(norm(k).trim()) ?? k;
+      if (out[n] == null || out[n] === '') out[n] = v;
+    }
+    if (Number(out.__lat) && Number(out.__lng)) { out.__lat = Number(out.__lat); out.__lng = Number(out.__lng); }
+    else { delete out.__lat; delete out.__lng; } // queda fuera del mapa, pero sus precios sí cuentan
+    return out;
+  });
 }

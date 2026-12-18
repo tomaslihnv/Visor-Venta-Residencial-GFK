@@ -20,6 +20,13 @@ export function mediana(vals) {
   return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
 }
 
+/** pares [[valor, peso]]: el valor donde se junta la mitad del peso total. */
+export function medianaPonderada(pares) {
+  const s = pares.filter(([, w]) => w > 0).sort((a, b) => a[0] - b[0]), mitad = s.reduce((t, [, w]) => t + w, 0) / 2;
+  let acum = 0;
+  return s.find(([, w]) => (acum += w) >= mitad)?.[0] ?? null;
+}
+
 export function mediaSigma(vals) {
   const mu = vals.reduce((a, b) => a + b, 0) / vals.length;
   return { mu, sigma: Math.sqrt(vals.reduce((s, v) => s + (v - mu) ** 2, 0) / vals.length) };

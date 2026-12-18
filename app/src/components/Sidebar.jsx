@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { avisar, pedir } from '../../../shared/aviso.js';
 import { initMyProjects } from '../../../shared/myProjects.js';
 import { initMyProjectsModal } from '../../../shared/myProjectsModal.js';
 import { initSavedFilters } from '../../../shared/savedFilters.js';
 import { initSavedFiltersModal } from '../../../shared/savedFiltersModal.js';
 import { cargar, limites, limitesPorTipo, opcionesMulti, serializar } from '../lib/filtros.js';
 import { geocodificar } from '../lib/geo.js';
-import { descargar, guardarLocal, leerLocal, norm, plural } from '../lib/util.js';
+import { descargar, guardarLocal, leerLocal, monthKeyToQuarter, norm, plural, quarterSortKey } from '../lib/util.js';
+import { abrirVentana } from '../lib/teclado.js';
+import { Icono } from './Icono.jsx';
 import { Check, Panel } from './ui.jsx';
 
 // Mismas colecciones de Firestore y ventanas que usan los visores antiguos.
@@ -13,15 +16,22 @@ const MyProjects = initMyProjects(), ModalProyectos = initMyProjectsModal();
 const SavedFilters = initSavedFilters(), ModalFiltros = initSavedFiltersModal();
 
 // ── Mi Proyecto ──
-// Mismas claves que el visor de Venta antiguo: el proyecto elegido se conserva
-// al pasar de uno a otro, y también entre Venta y Renta.
-const K_ID = 'visor_mp_selected_id_v1', K_INCLUIR = 'visor_mp_toggles_v1';
-const leerId = () => { try { return localStorage.getItem(K_ID); } catch { return null; } };
-const INCLUIR = [['inComp', 'Resumen'], ['inMapa', 'Mapa'], ['inDistrib', 'Distribución'], ['inSvp', 'Dispersión'], ['inProy', 'Proyectos']];
+// Mismas claves de localStorage que los visores antiguos: el proyecto elegido se
+// conserva al pasar de uno a otro. Venta y Renta comparten las de acá; los demás traen las suyas.
+const COMUN = {
+  id: 'visor_mp_selected_id_v1', local: 'visor_mp_toggles_v1', incluir: ['inComp', 'inMapa', 'inDistrib', 'inSvp', 'inProy'],
+  nombreTipo: t => t.dormitorios === 'Estudio' ? 'S' : t.dormitorios ? `${t.dormitorios}D` : '',
+};
+const INCLUIR = { inComp: 'Resumen', inMapa: 'Mapa', inDistrib: 'Distribución', inSvp: 'Dispersión', inCruz: 'Cruz', inProy: 'Proyectos' };
 
+/** visor.miProyecto.campos (el primero es la superficie) → proyecto escrito a mano en este navegador; si no, uno compartido de Firestore. */
 export function useMiProyecto(visor) {
-  const [id, setId] = useState(leerId), [proyecto, setProyecto] = useState(null);
-  const [incluir, setIncluir] = useState(() => leerLocal(K_INCLUIR, {})), [geo, setGeo] = useState({ estado: '' });
+  const cfg = visor.miProyecto ?? COMUN, aMano = !!cfg.campos;
+  const [id, setId] = useState(() => { try { return (cfg.id && localStorage.getItem(cfg.id)) || null; } catch { return null; } });
+  const [compartido, setProyecto] = useState(null);
+  const [local, setLocal] = useState(() => leerLocal(cfg.local, {})), [geo, setGeo] = useState({ estado: '' });
+  const proyecto = useMemo(() => !aMano ? compartido : local.proyecto?.trim() ? { nombre: local.proyecto, direccion: local.direccion } : null,
+    [aMano, compartido, local.proyecto, local.direccion]);
 
   // Suscrito a Firestore: si el proyecto se edita, los gráficos se actualizan solos.
   useEffect(() => {
@@ -42,39 +52,54 @@ export function useMiProyecto(visor) {
 
   const mp = useMemo(() => ({
     id, nombre: proyecto?.nombre ?? '', direccion, coords: geo.coords, geo: geo.estado,
-    tipologias: (proyecto?.tipologias ?? []).map(t => ({
-      id: t.id, nombre: t.dormitorios === 'Estudio' ? 'S' : t.dormitorios ? `${t.dormitorios}D` : '',
-      sup: t.sup ?? null, cantidad: t.cantidad ?? null, ufm2: t[visor.ufm2Proyecto] ?? null,
-    })),
-    ...Object.fromEntries(INCLUIR.map(([k]) => [k, !!proyecto && !!incluir[k]])),
-  }), [id, proyecto, direccion, geo, incluir, visor]);
+    vacancia: local.vacancia ?? null,
+    tipologias: aMano ? [{ id: 'mp', nombre: proyecto?.nombre, sup: local[cfg.campos[0][0]] ?? null, ufm2: local.ufm2 ?? null, precio: local.precio ?? null }]
+      : (proyecto?.tipologias ?? []).map(t => ({
+        id: t.id, nombre: cfg.nombreTipo(t), sup: t.sup ?? null, cantidad: t.cantidad ?? null, ufm2: t[visor.ufm2Proyecto] ?? null,
+      })),
+    ...Object.fromEntries(cfg.incluir.map(k => [k, !!proyecto && !!local[k]])),
+  }), [id, proyecto, direccion, geo, local, visor]);
 
   return {
-    mp, incluir, proyecto,
-    elegir(p) { try { localStorage.setItem(K_ID, p.id); } catch { /* modo privado */ } setId(p.id); setProyecto(p); },
-    quitar() { try { localStorage.removeItem(K_ID); } catch { /* modo privado */ } setId(null); },
-    alternar(k, v) { const n = { ...incluir, [k]: v }; setIncluir(n); guardarLocal(K_INCLUIR, n); },
+    mp, cfg, local, proyecto,
+    elegir(p) { try { localStorage.setItem(cfg.id, p.id); } catch { /* modo privado */ } setId(p.id); setProyecto(p); },
+    quitar() { try { localStorage.removeItem(cfg.id); } catch { /* modo privado */ } setId(null); },
+    cambiar(k, v) { const n = { ...local, [k]: v }; setLocal(n); guardarLocal(cfg.local, n); },
   };
 }
 
-const GEO = { buscando: ['mp-geo-searching', 'Buscando…'], ok: ['mp-geo-ok', '✓ Ubicado'], no: ['mp-geo-err', '✗ Dirección no encontrada'], error: ['mp-geo-err', '✗ Error de red'] };
+const GEO = { buscando: ['mp-geo-searching', 'Buscando…'], ok: ['mp-geo-ok', 'Ubicado'], no: ['mp-geo-err', 'Dirección no encontrada'], error: ['mp-geo-err', 'Error de red'] };
 
-export function MiProyecto({ miProyecto: { mp, incluir, proyecto, elegir, quitar, alternar } }) {
+const abrirProyectos = opciones => abrirVentana(() => ModalProyectos.open(opciones), '#mypModalOverlay');
+
+export function MiProyecto({ miProyecto: { mp, cfg, local, proyecto, elegir, quitar, cambiar } }) {
   const [clase, texto] = GEO[mp.geo] ?? [];
+  const estado = texto && <div className={`mp-geo-status ${clase}`} role="status">{texto}</div>;
+  // Se guarda al salir del campo o con Enter: la dirección se busca una sola vez, no en cada letra.
+  const campo = (k, label, numero) => <label key={k} className="mp-field"><span className="mp-label sin-mayus">{label}</span>
+    <input className="mp-input" type="text" inputMode={numero ? 'decimal' : undefined} key={`${k}${local[k]}`} defaultValue={numero ? es(local[k]) : local[k] ?? ''}
+      onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+      onBlur={e => {
+        const v = numero ? leerNumero(e.target.value) : e.target.value;
+        if (v === undefined) e.target.value = es(local[k]);
+        else if (v !== (local[k] ?? (numero ? null : ''))) cambiar(k, v);
+      }} /></label>;
   return (
     <Panel titulo="Mi Proyecto" className="mp-panel-top">
-      {proyecto ? <div>
-        <strong>{mp.nombre}</strong><br /><span className="muted">{mp.direccion || 'Sin dirección'}</span>
-        {texto && <div className={`mp-geo-status ${clase}`}>{texto}</div>}
-      </div> : <p className="hint">Ningún proyecto seleccionado.</p>}
-      <div className="fila-botones">
-        <button type="button" className="area-btn primary" onClick={() => ModalProyectos.open({ onSelect: elegir })}>{proyecto ? 'Cambiar' : 'Elegir proyecto'}</button>
-        {proyecto && MyProjects.canEdit(proyecto) && <button type="button" className="area-btn" onClick={() => ModalProyectos.open({ onSelect: elegir, editProjectId: mp.id })}>Editar</button>}
+      {cfg.campos ? <>{campo('proyecto', 'Nombre')}{campo('direccion', 'Dirección')}{estado}
+        <div className="campos-mp">{cfg.campos.map(([k, l]) => campo(k, l, true))}</div></>
+        : proyecto ? <div>
+          <strong>{mp.nombre}</strong><br /><span className="muted">{mp.direccion || 'Sin dirección'}</span>{estado}
+        </div> : <p className="hint">Ningún proyecto seleccionado.</p>}
+      {!cfg.campos && <div className="fila-botones">
+        <button type="button" className="area-btn primary" onClick={() => abrirProyectos({ onSelect: elegir })}>{proyecto ? 'Cambiar' : 'Elegir proyecto'}</button>
+        {proyecto && MyProjects.canEdit(proyecto) && <button type="button" className="area-btn" onClick={() => abrirProyectos({ onSelect: elegir, editProjectId: mp.id })}>Editar</button>}
         {proyecto && <button type="button" className="area-btn cancel" onClick={quitar}>Quitar</button>}
-      </div>
+      </div>}
+      {proyecto && cfg.vacancia && campo('vacancia', 'Vacancia (%)', true)}
       {proyecto && <div className="mp-includes">
         <span className="mp-label">Incluir en:</span>
-        {INCLUIR.map(([k, t]) => <Check key={k} className="mp-check-row" valor={!!incluir[k]} onChange={v => alternar(k, v)}>{t}</Check>)}
+        {cfg.incluir.map(k => <Check key={k} className="mp-check-row" valor={!!local[k]} onChange={v => cambiar(k, v)}>{INCLUIR[k]}</Check>)}
       </div>}
     </Panel>
   );
@@ -83,43 +108,44 @@ export function MiProyecto({ miProyecto: { mp, incluir, proyecto, elegir, quitar
 // ── Filtros ──
 const MAGIC = 'visor-filtros-v1'; // formato de los .json que ya exportan los visores antiguos
 
-export function Filtros({ visor, datos, filas, F, setF, proyectoId }) {
+export function Filtros({ visor, datos, filas, F, setF, proyectoId, activos, onLimpiar }) {
   const { defs, raw } = datos;
   // Las ventanas compartidas guardan las funciones al abrirse; el ref les da siempre el estado vigente.
   const actual = useRef(); actual.current = { F, defs, raw };
   const leer = () => serializar(actual.current.F);
   const aplicar = data => { const a = actual.current; setF(cargar(a.F, data, a.defs, a.raw)); };
 
-  const conProyecto = fn => () => proyectoId ? fn() : alert('Selecciona un proyecto en "Mi Proyecto" primero.');
-  const guardar = conProyecto(async () => {
-    const nombre = prompt('Nombre del filtro:')?.trim();
-    if (nombre) await SavedFilters.addFilter({ projectId: proyectoId, visorId: visor.id, nombre, filters: leer() }).catch(err => alert(err.message));
+  const conProyecto = fn => e => proyectoId ? fn(e.currentTarget) : avisar(e.currentTarget, 'Selecciona un proyecto en "Mi Proyecto" primero.');
+  const guardar = conProyecto(async boton => {
+    const nombre = await pedir(boton, 'Nombre del filtro');
+    if (nombre) await SavedFilters.addFilter({ projectId: proyectoId, visorId: visor.id, nombre, filters: leer() }).catch(err => avisar(boton, err.message));
   });
-  const abrir = conProyecto(() => ModalFiltros.open({ projectId: proyectoId, visorId: visor.id, getState: leer, applyState: aplicar }));
-  const exportar = () => {
-    const nombre = prompt('Nombre del archivo:', `${visor.id}-filtros-${new Date().toLocaleDateString('sv')}`)?.replace(/[\\/:*?"<>|]/g, '').trim();
+  const abrir = conProyecto(() => abrirVentana(() => ModalFiltros.open({ projectId: proyectoId, visorId: visor.id, getState: leer, applyState: aplicar }), '#sfModalOverlay'));
+  const exportar = async e => {
+    const nombre = (await pedir(e.currentTarget, 'Nombre del archivo', `${visor.id}-filtros-${new Date().toLocaleDateString('sv')}`))?.replace(/[\\/:*?"<>|]/g, '').trim();
     if (nombre) descargar(JSON.stringify({ _magic: MAGIC, visor: visor.id, name: nombre, timestamp: new Date().toISOString(), filters: leer() }, null, 2), `${nombre}.json`, 'application/json');
   };
   const importar = data => {
     if (data?._magic !== MAGIC) throw new Error('No es un archivo de filtros válido.');
     if (!raw.length) throw new Error('Carga los datos antes de aplicar filtros.');
     aplicar(data.filters);
-    return `✓ "${data.name ?? 'Filtros'}" cargado`;
+    return `"${data.name ?? 'Filtros'}" cargado`;
   };
 
   return (
     <Panel titulo="Filtros" onJson={importar} acciones={<>
       <span className="badge">{filas.length.toLocaleString('es-CL')} / {raw.length.toLocaleString('es-CL')}</span>
-      {raw.length > 0 && <span className="mp-header-actions">
-        <button type="button" className="mp-icon-btn" title="Guardar filtros con nombre (atado a Mi Proyecto)" onClick={guardar}>💾</button>
-        <button type="button" className="mp-icon-btn" title="Cargar un filtro guardado" onClick={abrir}>📂</button>
+      {raw.length > 0 && !visor.miProyecto?.campos && <span className="mp-header-actions">
+        <button type="button" className="mp-icon-btn" aria-label="Guardar filtros" title="Guardar filtros con nombre (atado a Mi Proyecto)" onClick={guardar}><Icono n="guardar" /></button>
+        <button type="button" className="mp-icon-btn" aria-label="Cargar filtros guardados" title="Cargar un filtro guardado" onClick={abrir}><Icono n="carpeta" /></button>
       </span>}
     </>}>
       {!raw.length ? <p className="hint">Carga datos para empezar.</p> : <>
-        <div className="filters">{defs.filter(d => d.type !== 'desde').map(d =>
+        {activos > 0 && <div className="filtros-activos"><span>{activos === 1 ? '1 filtro activo' : `${activos} filtros activos`}</span><button type="button" onClick={onLimpiar}>Limpiar todo</button></div>}
+        <div className="filters">{defs.map(d =>
           <Filtro key={d.key} def={d} {...{ visor, datos, filas, F, setF }} />)}</div>
         {F.excluidos.length > 0 && <div className="aviso-excluidos">{plural(F.excluidos.length, 'proyecto')} fuera por zona <button type="button" onClick={() => setF({ ...F, excluidos: [] })}>Restaurar</button></div>}
-        <button type="button" className="filter-io-btn" title="También puedes arrastrar un .json aquí para cargarlo." onClick={exportar}>⇩ Exportar filtros</button>
+        <button type="button" className="filter-io-btn" title="También puedes arrastrar un .json aquí para cargarlo." onClick={exportar}><Icono n="bajar" /> Exportar filtros</button>
       </>}
     </Panel>
   );
@@ -127,9 +153,21 @@ export function Filtros({ visor, datos, filas, F, setF, proyectoId }) {
 
 function Filtro({ def, visor, datos: { raw, cols }, filas, F, setF }) {
   if (def.type === 'multi') return <Multi def={def} raw={raw} sel={F.multi[def.key]} onChange={v => setF({ ...F, multi: { ...F.multi, [def.key]: v } })} />;
+  if (def.type === 'desde') return <Desde def={def} raw={raw} valor={F.freshMin} onChange={freshMin => setF({ ...F, freshMin })} />;
   if (def.type === 'rangoTipo' && cols.tipo) return <RangosPorTipo {...{ def, visor, raw, cols, F, setF }} />;
   return <Grupo titulo={def.label} activo={F.ranges[def.key].min != null || F.ranges[def.key].max != null} onLimpiar={() => setF({ ...F, ranges: { ...F.ranges, [def.key]: { min: null, max: null } } })}>
     <Rango label={def.label} valor={F.ranges[def.key]} lim={limites(filas, def.col, def.decimales)} onChange={r => setF({ ...F, ranges: { ...F.ranges, [def.key]: r } })} />
+  </Grupo>;
+}
+
+/** Trimestre de la última actualización. Es el mismo filtro de la pestaña Actualización. */
+function Desde({ def, raw, valor, onChange }) {
+  const trimestres = useMemo(() => [...new Set(raw.map(r => monthKeyToQuarter(r[def.col])).filter(Boolean))].sort((a, b) => quarterSortKey(a) - quarterSortKey(b)), [raw, def]);
+  if (!trimestres.length) return null;
+  return <Grupo titulo={def.label} activo={!!valor} onLimpiar={() => onChange(null)}>
+    <select className="filter-search" aria-label={def.label} value={valor ?? ''} onChange={e => onChange(e.target.value || null)}>
+      <option value="">Sin filtro</option>{trimestres.map(q => <option key={q}>{q}</option>)}
+    </select>
   </Grupo>;
 }
 
@@ -144,9 +182,9 @@ function RangosPorTipo({ def, visor, raw, cols, F, setF }) {
   </Grupo>;
 }
 
-const Grupo = ({ titulo, activo, onLimpiar, children }) => (
+const Grupo = ({ titulo, activo, onLimpiar, acciones, children }) => (
   <div className="filter-group">
-    <div className="grupo-titulo"><span>{titulo}</span>{activo && <button type="button" onClick={onLimpiar}>Limpiar</button>}</div>
+    <div className="grupo-titulo"><span>{titulo}</span>{acciones ?? (activo && <button type="button" onClick={onLimpiar}>Limpiar</button>)}</div>
     {children}
   </div>
 );
@@ -156,15 +194,19 @@ function Multi({ def, raw, sel, onChange }) {
   const opciones = useMemo(() => opcionesMulti(def, raw), [def, raw]), [q, setQ] = useState('');
   if (!opciones.length) return null;
   const f = def.fmt ?? String, alternar = o => onChange(sel.includes(o) ? sel.filter(x => x !== o) : [...sel, o]);
+  // Con una búsqueda escrita, Todos y Ninguno actúan solo sobre lo encontrado.
+  const visibles = opciones.filter(o => norm(f(o)).includes(norm(q))), faltan = visibles.filter(o => !sel.includes(o)), que = q ? 'los encontrados' : 'todos';
   return (
-    <Grupo titulo={def.label} activo={sel.length > 0} onLimpiar={() => onChange([])}>
+    <Grupo titulo={def.label} acciones={<span className="todos-ninguno">
+      <button type="button" aria-label={`${def.label}: seleccionar ${que}`} title={`Seleccionar ${que}`} disabled={!faltan.length} onClick={() => onChange([...sel, ...faltan])}>Todos</button>
+      <button type="button" aria-label={`${def.label}: deseleccionar ${que}`} title={`Deseleccionar ${que}`} disabled={faltan.length === visibles.length} onClick={() => onChange(sel.filter(o => !visibles.includes(o)))}>Ninguno</button>
+    </span>}>
       {opciones.length <= 8
         ? <div className="chips">{opciones.map(o => <button key={o} type="button" aria-pressed={sel.includes(o)} className={sel.includes(o) ? 'activo' : ''} onClick={() => alternar(o)}>{f(o)}</button>)}</div>
         : <>
           <input type="search" className="filter-search" placeholder={`Buscar entre ${opciones.length}…`} aria-label={`Buscar ${def.label}`} value={q} onChange={e => setQ(e.target.value)} />
-          <div className="multi">{opciones.filter(o => norm(f(o)).includes(norm(q)))
-            .map(o => <label key={o}><input type="checkbox" checked={sel.includes(o)} onChange={() => alternar(o)} /> {f(o)}</label>)}</div>
-          {sel.length > 0 && <span className="muted">{plural(sel.length, 'seleccionado')}</span>}
+          <div className="multi">{visibles.map(o => <label key={o}><input type="checkbox" checked={sel.includes(o)} onChange={() => alternar(o)} /> {f(o)}</label>)}</div>
+          <span className="muted">{sel.length ? `${sel.length} de ${opciones.length} seleccionados` : 'Sin selección se muestran todos'}</span>
         </>}
     </Grupo>
   );

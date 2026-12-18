@@ -1,4 +1,4 @@
-import { velRate } from '../../../js/api.js';
+import { flattenEntities, queryArea, velRate } from '../../../js/api.js';
 import { SOMBRA_SHEET, adaptMercadoSombra, isMercadoSombra, sombraOperacion } from '../../../js/mercadoSombra.js';
 import { fechaATrimestre, ordenTrimestre } from '../lib/filtros.js';
 import { dec, entero, fmt, fmtTipo, norm, num, ordenTipologia, porcentaje, promedio, promedioPonderado } from '../lib/util.js';
@@ -93,7 +93,9 @@ const M = {
 const suma = (filas, col) => col ? filas.reduce((s, r) => s + (Number(r[col]) || 0), 0) : 0;
 
 export default {
-  id: 'venta', mercado: 'residencial', titulo: 'Visor Venta Residencial', api: true,
+  id: 'venta', mercado: 'residencial', titulo: 'Visor Venta Residencial',
+  api: { queryArea, flattenEntities, previa: [['Inmobiliaria', 'Todas las inmobiliarias', e => e.developer || e.owner || '']] },
+  pestanas: ['actualizacion', 'absorcion'],
   fuentes: [['inciti', 'Inciti', 'Hoja "Proyectos"'], ['gfk', 'GFK', 'Hoja "Datos"']],
   leerExcel, recalcular,
   num,
@@ -136,7 +138,7 @@ export default {
   },
 
   proyectos: [M.ticket, M.ufm2, M.util, M.disp, M.vel, M.oferta, M.pct],
-  dispersion: { x: M.util, y: [M.ufm2], porTipologia: false, tendencia: false },
+  dispersion: { x: [M.util], y: [M.ufm2], tendencia: false },
   distribucion: { metricas: [M.ticket, M.ufm2, M.util], modos: [['acum', 'Acumulada'], ['logn', 'Log-normal'], ['hist', 'Histograma']], enPorcentaje: false },
 
   comparativa: {

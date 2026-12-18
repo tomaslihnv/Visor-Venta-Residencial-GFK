@@ -27,6 +27,31 @@ export async function contornoComuna(comuna) {
   return [...pts, { ...pts[0] }];
 }
 
+/** Círculo aproximado por 36 puntos. */
+export const circulo = ({ lat, lng }, km) => Array.from({ length: 36 }, (_, i) => {
+  const a = i / 18 * Math.PI;
+  return { lat: lat + km / 111.2 * Math.cos(a), lng: lng + km / (111.2 * Math.cos(lat * Math.PI / 180)) * Math.sin(a) };
+});
+
+/** ¿Dos lados no vecinos del polígono se cruzan? */
+export function seCruza(pts) {
+  const lado = (a, b, c) => Math.sign((b.lng - a.lng) * (c.lat - a.lat) - (b.lat - a.lat) * (c.lng - a.lng)), n = pts.length;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (!i && j === n - 1) continue;
+    const a = pts[i], b = pts[i + 1], c = pts[j], d = pts[(j + 1) % n];
+    if (lado(a, b, c) * lado(a, b, d) < 0 && lado(c, d, a) * lado(c, d, b) < 0) return true;
+  }
+  return false;
+}
+
+/** Cuántas consultas hará queryArea (js/api.js): un área de más de 25 km² se divide en celdas de 4,5 km. */
+export function zonasDeConsulta(pts) {
+  const rango = k => { const v = pts.map(p => p[k]); return [Math.min(...v), Math.max(...v)]; };
+  const [s, n] = rango('lat'), [o, e] = rango('lng');
+  const alto = (n - s) * 111, ancho = (e - o) * 111 * Math.cos((s + n) / 2 * Math.PI / 180);
+  return alto * ancho <= 25 ? 1 : Math.ceil(alto / 4.5) * Math.ceil(ancho / 4.5);
+}
+
 export function dentro({ lat, lng }, poligono) {
   let si = false;
   for (let i = 0, j = poligono.length - 1; i < poligono.length; j = i++) {

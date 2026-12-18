@@ -1,19 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { placeTooltip } from '../../../js/utils.js';
+import { comoBoton, useEscape } from '../lib/teclado.js';
+import { Icono } from './Icono.jsx';
 
-// ponytail: memoria a nivel de módulo porque hay un visor por página. Hace que
-// las opciones de un gráfico sobrevivan al cambiar de pestaña.
+export const VisorId = createContext('');
+
+// Las opciones de un gráfico sobreviven al cambiar de pestaña y de visor; cada visor tiene las suyas.
 const memoria = {};
-export function useOpciones(id, iniciales) {
+export function useOpciones(grafico, iniciales) {
+  const id = `${useContext(VisorId)}/${grafico}`;
   const [ops, set] = useState(() => memoria[id] ??= iniciales);
   return [ops, patch => set(o => memoria[id] = { ...o, ...patch })];
 }
 
-export function BotonCopiar({ accion, children, ...props }) {
+export function BotonCopiar({ accion, alCopiar, children, ...props }) {
   const [aviso, setAviso] = useState(null);
   const copiar = async () => {
-    try { await accion(); setAviso('¡Copiado!'); }
+    setAviso('Copiando…');
+    try { await accion(); setAviso('¡Copiado!'); setTimeout(() => alCopiar?.(), 900); }
     catch (err) { console.error(err); setAviso('No se pudo copiar'); }
     setTimeout(() => setAviso(null), 2000);
   };
@@ -37,6 +42,9 @@ export function Segmentado({ label, valor, opciones, onChange }) {
 export function Boton({ activo, ...props }) {
   return <button type="button" aria-pressed={!!activo} className={`ratio-btn${activo ? ' active' : ''}`} {...props} />;
 }
+
+/** Algo que se agrega o se quita del gráfico o del mapa: + si no está, ✓ si está. */
+export const Capa = ({ activo, children, ...props }) => <Boton activo={activo} {...props}><Icono n={activo ? 'ok' : 'mas'} />{children}</Boton>;
 
 export function Selector({ label, valor, opciones, onChange }) {
   return (
@@ -83,9 +91,28 @@ export function seguirPuntero(e, mover, alSoltar) {
   for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { fin.abort(); alSoltar?.(); }, { signal });
 }
 
+/** Ventana modal. <dialog> ya trae lo difícil: Esc, foco atrapado adentro y devolverlo al cerrar. */
+export function Dialogo({ titulo, onCerrar, className = '', children }) {
+  const ref = useRef();
+  useLayoutEffect(() => {
+    const d = ref.current;
+    d.showModal();
+    d.querySelector('form input, form select, [data-foco]')?.focus();
+    return () => d.close();
+  }, []);
+  return createPortal(
+    <dialog ref={ref} className={`ventana ${className}`} aria-label={titulo} onClose={onCerrar} onClick={e => e.target === e.currentTarget && onCerrar()}>
+      <div className="ventana-cuerpo">
+        <div className="ventana-titulo"><h2>{titulo}</h2><button type="button" className="mfw-close" aria-label="Cerrar" onClick={onCerrar}><Icono n="cerrar" /></button></div>
+        {children}
+      </div>
+    </dialog>, document.body);
+}
+
 /** Tarjeta flotante arrastrable dentro de un contenedor con position: relative. */
 export function Flotante({ titulo, filas, vacio, top = 10, onCerrar }) {
   const ref = useRef(), [pos, setPos] = useState(null);
+  useEscape(onCerrar);
   const arrastrar = e => {
     if (e.target.closest('button')) return;
     const { offsetLeft: l, offsetTop: t } = ref.current;
@@ -95,7 +122,7 @@ export function Flotante({ titulo, filas, vacio, top = 10, onCerrar }) {
     <div ref={ref} className="map-filter-widget" style={pos ?? { right: 12, top }}>
       <div className="mfw-header" onPointerDown={arrastrar}>
         <span>{titulo}</span>
-        <button type="button" className="mfw-close" aria-label="Cerrar" onClick={onCerrar}>×</button>
+        <button type="button" className="mfw-close" aria-label="Cerrar" onClick={onCerrar}><Icono n="cerrar" /></button>
       </div>
       <div className="mfw-body">
         {filas.length ? filas.map(f => <div key={f.label} className="mfw-row"><span className="mfw-label">{f.label}</span><span className="mfw-value">{f.value}</span></div>)
@@ -106,12 +133,15 @@ export function Flotante({ titulo, filas, vacio, top = 10, onCerrar }) {
 }
 
 /** <th> con explicación al pasar el mouse o enfocar. */
-export function Th({ ayuda, children, className = '', ...props }) {
+export function Th({ ayuda, children, className = '', onClick, ...props }) {
   const [rect, setRect] = useState(null), tip = useRef();
+  // Un <th> que ordena se usa con Tab + Enter, pero sigue siendo un encabezado (sin role=button).
+  if (onClick) Object.assign(props, comoBoton(onClick), { role: undefined });
+  const mostrar = e => setRect(e.currentTarget.getBoundingClientRect()), ocultar = () => setRect(null);
   useEffect(() => { if (rect) { placeTooltip(tip.current, rect); tip.current.style.opacity = 1; } }, [rect]);
   if (!ayuda) return <th className={className} {...props}>{children}</th>;
   return (
-    <th className={`${className} has-tooltip`} onMouseEnter={e => setRect(e.currentTarget.getBoundingClientRect())} onMouseLeave={() => setRect(null)} {...props}>
+    <th className={`${className} has-tooltip`} onMouseEnter={mostrar} onMouseLeave={ocultar} onFocus={mostrar} onBlur={ocultar} {...props}>
       {children}
       {rect && createPortal(<div ref={tip} className="table-tooltip-global">{ayuda}</div>, document.body)}
     </th>
@@ -140,7 +170,7 @@ export function Panel({ titulo, acciones, onJson, children, className = '' }) {
     <div className={`mp-panel ${className}${encima ? ' filter-drop-active' : ''}`} {...drop}>
       <div className="mp-panel-header">
         <button type="button" className="panel-titulo" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>
-          <span className="mp-chevron">{abierto ? '▾' : '▸'}</span><span className="mp-panel-title">{titulo}</span>
+          <span className="mp-chevron"><Icono n={abierto ? 'abajo' : 'derecha'} /></span><span className="mp-panel-title">{titulo}</span>
         </button>
         {acciones}
       </div>

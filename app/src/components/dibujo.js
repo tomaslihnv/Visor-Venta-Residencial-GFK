@@ -1,51 +1,218 @@
+// Editor de áreas sobre un mapa Leaflet. Lo usan la consulta a Inciti y
+// "Seleccionar zona", para que dibujar sea igual en todas partes.
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { calcAreaKm2 } from '../../../js/api.js';
+import { circulo, seCruza } from '../lib/geo.js';
+import { dec } from '../lib/util.js';
+import { useAtajos, useDeshacer, useEscape } from '../lib/teclado.js';
 
-const CERCA = 14; // px para "cerrar" haciendo clic sobre el primer vértice
+const CERCA = 14; // px para cerrar haciendo clic sobre el primer punto
+const AZUL = '#2563eb';
+const limpio = ({ lat, lng }) => ({ lat, lng });
+const rectangulo = (a, b) => [a, { lat: a.lat, lng: b.lng }, b, { lat: b.lat, lng: a.lng }].map(limpio);
+const VACIO = { modo: null, trazando: false, vertices: 0, forma: null, puedeDeshacer: false };
 
 /**
- * Dibuja un polígono a clics sobre un mapa Leaflet. Lo usan tanto "Seleccionar
- * zona" como el área de consulta a Inciti. Se cierra con clic en el primer
- * vértice, con doble clic o llamando a cerrar(). Devuelve { cerrar, cancelar }.
+ * Herramientas: 'poligono' (clic a clic), 'rectangulo' y 'radio' (arrastrar, o
+ * clic-mover-clic). Terminada la forma, sus puntos se arrastran para ajustarla.
+ * forma = { tipo, pts, centro?, km? }; todo cambio se puede deshacer.
  */
-export function dibujarPoligono(map, { onCambio, onListo }) {
-  const capa = L.layerGroup().addTo(map), pts = [], cont = map.getContainer();
-  const trazo = L.polyline([], { color: '#2563eb', weight: 2.5, interactive: false }).addTo(capa);
-  const guia = L.polyline([], { color: '#2563eb', weight: 1.5, dashArray: '5 4', opacity: 0.6, interactive: false }).addTo(capa);
-  let inicio = null;
-  const dobleClic = map.doubleClickZoom.enabled();
-  map.doubleClickZoom.disable();
-  cont.style.cursor = 'crosshair';
+export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: formaInicial = null }) {
+  const cont = map.getContainer(), capa = L.layerGroup().addTo(map), tiradores = L.layerGroup().addTo(map);
+  const area = L.polygon([], { color: AZUL, weight: 2.5, fillOpacity: 0.12, interactive: false }).addTo(capa);
+  const trazoLinea = L.polyline([], { color: AZUL, weight: 2.5, interactive: false }).addTo(capa);
+  const guia = L.polyline([], { color: AZUL, weight: 1.5, dashArray: '5 4', interactive: false }).addTo(capa);
+  const puntos = L.layerGroup().addTo(capa);
+  const ayuda = L.tooltip({ direction: 'right', offset: [16, 0], className: 'ayuda-dibujo', interactive: false });
+  const zoomDobleClic = map.doubleClickZoom.enabled();
 
-  const enInicio = ll => pts.length >= 3 && map.latLngToContainerPoint(pts[0]).distanceTo(map.latLngToContainerPoint(ll)) < CERCA;
-  const clic = e => {
-    if (enInicio(e.latlng)) return cerrar();
-    // El segundo clic de un doble clic cae en el mismo lugar: no es un vértice nuevo.
-    const ult = pts[pts.length - 1];
-    if (ult && map.latLngToContainerPoint(ult).distanceTo(map.latLngToContainerPoint(e.latlng)) < 4) return;
-    pts.push(e.latlng);
-    trazo.setLatLngs(pts);
-    const m = L.circleMarker(e.latlng, { radius: pts.length === 1 ? 7 : 4, color: '#2563eb', weight: 2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(capa);
-    inicio ??= m;
-    onCambio?.(pts.length);
-  };
-  const mover = e => {
-    if (!pts.length) return;
-    guia.setLatLngs([pts[pts.length - 1], e.latlng]);
-    inicio.setStyle({ fillColor: enInicio(e.latlng) ? '#2563eb' : '#fff' });
-  };
-  const doble = () => { if (pts.length >= 3) cerrar(); };
-  map.on({ click: clic, mousemove: mover, dblclick: doble });
+  let modo = null, forma = formaInicial, trazo = [], ancla = null, presionado = null, historial = [];
 
-  function cancelar() {
-    map.off({ click: clic, mousemove: mover, dblclick: doble });
-    capa.remove();
-    cont.style.cursor = '';
-    if (dobleClic) setTimeout(() => map.doubleClickZoom.enable(), 0);
+  const px = ll => map.latLngToContainerPoint(ll);
+  const cerca = (a, b, d) => px(a).distanceTo(px(b)) < d;
+  const guardar = () => historial.push(forma);
+  const conRadio = (centro, km) => ({ tipo: 'radio', centro: limpio(centro), km, pts: circulo(centro, km) });
+  const desdeAncla = ll => modo === 'radio' ? conRadio(ancla, Math.max(0.05, map.distance(ancla, ll) / 1000)) : { tipo: 'rectangulo', pts: rectangulo(ancla, ll) };
+
+  function avisar() {
+    onCambio({
+      modo, trazando: trazo.length > 0 || !!ancla, vertices: trazo.length, puedeDeshacer: trazo.length > 0 || historial.length > 0,
+      forma: forma && { ...forma, km2: calcAreaKm2(forma.pts), cruzada: seCruza(forma.pts) },
+    });
   }
-  function cerrar() {
-    if (pts.length < 3) return;
-    cancelar();
-    onListo(pts.map(({ lat, lng }) => ({ lat, lng })));
+
+  function pintar(previa = forma) {
+    area.setLatLngs(previa?.pts ?? []);
+    trazoLinea.setLatLngs(trazo); guia.setLatLngs([]); puntos.clearLayers();
+    trazo.forEach((p, i) => L.circleMarker(p, { radius: i ? 4 : 7, color: AZUL, weight: 2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(puntos));
+    tiradores.clearLayers();
+    if (forma && !modo) ponerTiradores();
   }
-  return { cerrar, cancelar };
+
+  // ── Ajustar una forma terminada ──
+  function ponerTiradores(enfocar = -1) {
+    tiradores.clearLayers();
+    const { tipo, pts } = forma;
+    const tirador = (ll, clase, titulo, { alEmpezar, alMover, alQuitar }) => {
+      const m = L.marker(ll, { draggable: true, icon: L.divIcon({ className: `tirador ${clase}`, iconSize: [14, 14] }), title: titulo, zIndexOffset: 2000 }).addTo(tiradores);
+      m.on('dragstart', () => { guardar(); alEmpezar?.(); });
+      m.on('drag', () => { alMover(limpio(m.getLatLng()), m); area.setLatLngs(forma.pts); });
+      m.on('dragend', () => { ponerTiradores(); avisar(); });
+      if (alQuitar) m.on('contextmenu', alQuitar);
+      const el = m.getElement();
+      el.setAttribute('aria-label', titulo);
+      el.addEventListener('keydown', e => {
+        const d = { ArrowUp: [0, -8], ArrowDown: [0, 8], ArrowLeft: [-8, 0], ArrowRight: [8, 0] }[e.key];
+        if (d) {
+          e.preventDefault(); e.stopPropagation();
+          guardar(); alEmpezar?.();
+          alMover(limpio(map.containerPointToLatLng(px(m.getLatLng()).add(d))), m);
+          area.setLatLngs(forma.pts);
+          const i = tiradores.getLayers().indexOf(m);
+          ponerTiradores(i); avisar();
+        } else if ((e.key === 'Delete' || e.key === 'Backspace') && alQuitar) { e.preventDefault(); e.stopPropagation(); alQuitar(); }
+      });
+      return m;
+    };
+
+    if (tipo === 'radio') {
+      const este = f => ({ lat: f.centro.lat, lng: Math.max(...f.pts.map(p => p.lng)) });
+      let borde;
+      const centro = tirador(forma.centro, 'centro', 'Centro: arrastra para mover el área', {
+        alMover: ll => { forma = conRadio(ll, forma.km); borde.setLatLng(este(forma)); } });
+      borde = tirador(este(forma), '', 'Borde: arrastra para cambiar el radio', {
+        alMover: ll => { forma = conRadio(centro.getLatLng(), Math.max(0.05, map.distance(centro.getLatLng(), ll) / 1000)); } });
+    } else {
+      const ms = pts.map((p, i) => tirador(p, '', tipo === 'rectangulo' ? `Esquina ${i + 1}: arrastra para ajustar`
+        : `Punto ${i + 1} de ${pts.length}: arrastra para mover${pts.length > 3 ? ', clic derecho o Supr para quitar' : ''}`, {
+        alMover(ll) {
+          const n = [...forma.pts];
+          n[i] = ll;
+          if (tipo === 'rectangulo') { // los vecinos siguen a la esquina; la opuesta queda fija
+            const op = n[(i + 2) % 4], a = { lat: ll.lat, lng: op.lng }, b = { lat: op.lat, lng: ll.lng };
+            [n[(i + 1) % 4], n[(i + 3) % 4]] = i % 2 ? [b, a] : [a, b];
+            ms.forEach((m, k) => k !== i && m.setLatLng(n[k]));
+          }
+          forma = { ...forma, pts: n };
+        },
+        alQuitar: tipo === 'poligono' && pts.length > 3 ? () => {
+          guardar(); forma = { ...forma, pts: forma.pts.filter((_, k) => k !== i) };
+          area.setLatLngs(forma.pts); ponerTiradores(Math.min(i, forma.pts.length - 1)); avisar();
+        } : null,
+      }));
+      // En la mitad de cada lado: arrastrar agrega un punto nuevo. Inciti acepta menos de 100.
+      if (tipo === 'poligono' && pts.length < 90) pts.forEach((p, i) => {
+        const q = pts[(i + 1) % pts.length];
+        tirador({ lat: (p.lat + q.lat) / 2, lng: (p.lng + q.lng) / 2 }, 'medio', 'Arrastra para agregar un punto', {
+          alEmpezar: () => { forma = { ...forma, pts: forma.pts.toSpliced(i + 1, 0, p) }; },
+          alMover: ll => { forma = { ...forma, pts: forma.pts.with(i + 1, ll) }; },
+        });
+      });
+    }
+    if (enfocar >= 0) tiradores.getLayers()[enfocar]?.getElement().focus();
+  }
+
+  // ── Dibujar ──
+  function usar(m) {
+    cancelarTrazo();
+    modo = m;
+    cont.classList.toggle('dibujando', !!m);
+    map.dragging[m === 'rectangulo' || m === 'radio' ? 'disable' : 'enable']();
+    // El segundo clic del doble clic que cierra no debe, además, acercar el mapa.
+    if (m) map.doubleClickZoom.disable(); else if (zoomDobleClic) setTimeout(() => map.doubleClickZoom.enable(), 300);
+    if (!m) ayuda.remove();
+    pintar(); avisar();
+  }
+  function terminar(f) {
+    trazo = []; ancla = presionado = null; forma = f;
+    usar(null);
+  }
+  function cerrar() { if (trazo.length >= 3) terminar({ tipo: 'poligono', pts: trazo }); }
+  function cancelarTrazo() {
+    if (!trazo.length && !ancla) return;
+    trazo = []; ancla = presionado = null;
+    forma = historial.pop() ?? null; // vuelve la forma que había antes de empezar
+    pintar(); avisar();
+  }
+  function deshacer() {
+    if (trazo.length > 1) { trazo = trazo.slice(0, -1); pintar(); avisar(); }
+    else if (trazo.length || ancla) cancelarTrazo();
+    else if (historial.length) { forma = historial.pop(); pintar(); avisar(); }
+  }
+  function poner(f) { trazo = []; ancla = null; guardar(); terminar(f); }
+
+  function textoAyuda(ll, previa) {
+    if (modo === 'radio') return previa ? `${dec(previa.km, 2)} km` : 'Arrastra desde el centro hacia afuera';
+    if (modo === 'rectangulo') return previa ? `${dec(calcAreaKm2(previa.pts), 1)} km²` : 'Arrastra de una esquina a la otra';
+    if (!trazo.length) return 'Clic para marcar el primer punto';
+    if (trazo.length < 3) return 'Clic para agregar otro punto';
+    return cerca(trazo[0], ll, CERCA) ? 'Clic para cerrar' : `${dec(calcAreaKm2([...trazo, ll]), 1)} km² · Enter para cerrar`;
+  }
+
+  const eventos = {
+    click(e) {
+      if (modo !== 'poligono') return;
+      if (trazo.length >= 3 && cerca(trazo[0], e.latlng, CERCA)) return cerrar();
+      if (trazo.length && cerca(trazo.at(-1), e.latlng, 4)) return; // segundo clic de un doble clic
+      if (!trazo.length) { guardar(); forma = null; }
+      trazo = [...trazo, limpio(e.latlng)];
+      pintar(); avisar();
+    },
+    dblclick: () => { if (modo === 'poligono') cerrar(); },
+    mousedown(e) {
+      if ((modo !== 'rectangulo' && modo !== 'radio') || e.originalEvent.button) return;
+      presionado = e.latlng;
+      if (!ancla) { guardar(); forma = null; ancla = limpio(e.latlng); avisar(); }
+    },
+    mousemove(e) {
+      if (!modo) return;
+      const previa = ancla ? desdeAncla(e.latlng) : null;
+      if (previa) area.setLatLngs(previa.pts);
+      if (trazo.length) {
+        guia.setLatLngs([trazo.at(-1), e.latlng, ...(trazo.length > 1 ? [trazo[0]] : [])]);
+        puntos.getLayers()[0].setStyle({ fillColor: trazo.length >= 3 && cerca(trazo[0], e.latlng, CERCA) ? AZUL : '#fff' });
+      }
+      ayuda.setLatLng(e.latlng).setContent(textoAyuda(e.latlng, previa)).addTo(map);
+    },
+    mouseup(e) {
+      // Sirve tanto arrastrar como hacer clic, mover y volver a hacer clic.
+      if (ancla && presionado && !cerca(ancla, e.latlng, 6)) terminar(desdeAncla(e.latlng));
+      presionado = null;
+    },
+    mouseout: () => ayuda.remove(),
+  };
+  map.on(eventos);
+  usar(modoInicial);
+
+  return {
+    usar, cerrar, cancelarTrazo, deshacer,
+    limpiar() { if (forma) { guardar(); terminar(null); } },
+    radio: (centro, km) => poner(conRadio(centro, km)),
+    destruir() {
+      onCambio = () => {};
+      trazo = []; forma = ancla = null; // el mapa puede estar ya eliminado: no volver a ponerle tiradores
+      usar(null); map.off(eventos); capa.remove(); tiradores.remove();
+    },
+  };
 }
+
+/** Editor atado a un mapa (ref) mientras `activo`. Devuelve [ref del editor, estado]. */
+export function useEditor(mapa, activo, inicial) {
+  const editor = useRef(null), [estado, setEstado] = useState(VACIO);
+  useEffect(() => {
+    if (!activo) return;
+    editor.current = crearEditor(mapa.current, { onCambio: setEstado, ...inicial });
+    return () => { editor.current.destruir(); editor.current = null; setEstado(VACIO); };
+  }, [activo]);
+  useEscape(() => editor.current.cancelarTrazo(), activo && estado.trazando);
+  useDeshacer(() => editor.current.deshacer(), activo);
+  useAtajos({
+    p: () => editor.current.usar('poligono'), r: () => editor.current.usar('rectangulo'), c: () => editor.current.usar('radio'),
+    Backspace: () => editor.current.deshacer(),
+  }, activo);
+  useAtajos({ Enter: () => editor.current.cerrar() }, activo && estado.trazando);
+  return [editor, estado];
+}
+
+export const HERRAMIENTAS = [['poligono', 'Polígono', 'P'], ['rectangulo', 'Rectángulo', 'R'], ['radio', 'Radio', 'C']];
