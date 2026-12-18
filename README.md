@@ -49,7 +49,7 @@ npm test
 npm run build    # genera dist/
 ```
 
-Cada push a `main` corre `.github/workflows/publicar.yml`: prueba, compila y publica en GitHub Pages los visores antiguos en la raíz y la versión React en `/app/` (por ejemplo `/app/venta.html`). No se sube `dist/` al repo.
+Cada push a `main` corre `.github/workflows/publicar.yml`: prueba, compila y publica en GitHub Pages la versión React en `/app/`, las direcciones de siempre (`/`, `/renta.html`…) que llevan a ella, y los visores antiguos en `/antiguo/`. El sitio lo arma `scripts/armar-sitio.sh`. No se sube `dist/` al repo.
 
 ## Estructura del proyecto
 

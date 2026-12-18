@@ -1,8 +1,9 @@
 name: Publicar sitio
 
 # Prueba, compila la versión React y publica en GitHub Pages:
-#   /            visores antiguos, tal como están en el repo
 #   /app/*.html  versión React compilada
+#   /*.html      las direcciones de siempre, que llevan a la versión React
+#   /antiguo/    visores antiguos, tal como están en el repo
 #
 # Requiere (una sola vez, un administrador): Settings → Pages → Source: GitHub Actions.
 
@@ -36,11 +37,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Armar el sitio
-        run: |
-          mkdir _site
-          git archive HEAD | tar -x -C _site
-          rm -rf _site/app
-          cp -r dist/. _site/
+        run: bash scripts/armar-sitio.sh
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
