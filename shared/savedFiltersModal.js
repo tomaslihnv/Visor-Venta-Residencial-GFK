@@ -10,6 +10,7 @@
 //   const SavedFiltersModal = initSavedFiltersModal();
 //   SavedFiltersModal.open({ projectId, visorId, getState, applyState });
 
+import { avisar, confirmar } from './aviso.js';
 import { initSavedFilters } from './savedFilters.js';
 
 const SavedFilters = initSavedFilters();
@@ -84,13 +85,15 @@ export function initSavedFiltersModal() {
         _applyState(f.filters);
         close();
       });
-      card.querySelector('.sf-btn-update')?.addEventListener('click', async () => {
-        if (!confirm(`¿Sobrescribir "${f.nombre}" con los filtros actuales del sidebar?`)) return;
-        try { await SavedFilters.updateFilter(id, { filters: _getState() }); } catch (err) { alert(err.message); }
+      card.querySelector('.sf-btn-update')?.addEventListener('click', async e => {
+        const btn = e.currentTarget;
+        if (!await confirmar(btn, `¿Sobrescribir "${f.nombre}" con los filtros actuales del sidebar?`, 'Sobrescribir')) return;
+        try { await SavedFilters.updateFilter(id, { filters: _getState() }); } catch (err) { avisar(btn, err.message); }
       });
-      card.querySelector('.sf-btn-delete')?.addEventListener('click', async () => {
-        if (!confirm(`¿Eliminar el filtro "${f.nombre}"?`)) return;
-        try { await SavedFilters.deleteFilter(id); } catch (err) { alert(err.message); }
+      card.querySelector('.sf-btn-delete')?.addEventListener('click', async e => {
+        const btn = e.currentTarget;
+        if (!await confirmar(btn, `¿Eliminar el filtro "${f.nombre}"?`, 'Eliminar')) return;
+        try { await SavedFilters.deleteFilter(id); } catch (err) { avisar(btn, err.message); }
       });
     });
   }

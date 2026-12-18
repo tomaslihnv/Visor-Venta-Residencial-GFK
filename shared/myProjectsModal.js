@@ -14,6 +14,7 @@
 // (.mp-tipo-card/.mp-metric-row/...) — mismo lenguaje visual, sin CSS nuevo
 // para eso.
 
+import { avisar, confirmar } from './aviso.js';
 import { initMyProjects } from './myProjects.js';
 import { getUser } from './auth.js';
 
@@ -218,9 +219,10 @@ export function initMyProjectsModal() {
         close();
       });
       card.querySelector('.myp-btn-edit')?.addEventListener('click', () => _openForm(p));
-      card.querySelector('.myp-btn-delete')?.addEventListener('click', async () => {
-        if (!confirm(`¿Eliminar el proyecto "${p.nombre}"? Esta acción no se puede deshacer.`)) return;
-        try { await MyProjects.deleteProject(id); } catch (err) { alert(err.message); }
+      card.querySelector('.myp-btn-delete')?.addEventListener('click', async e => {
+        const btn = e.currentTarget;
+        if (!await confirmar(btn, `¿Eliminar el proyecto "${p.nombre}"? Esta acción no se puede deshacer.`, 'Eliminar')) return;
+        try { await MyProjects.deleteProject(id); } catch (err) { avisar(btn, err.message); }
       });
     });
     grid.querySelector('#mypAddCard')?.addEventListener('click', () => _openForm(null));
@@ -350,20 +352,21 @@ export function initMyProjectsModal() {
     _renderTipos();
   });
 
-  document.getElementById('mypEditorAddBtn').addEventListener('click', () => {
+  document.getElementById('mypEditorAddBtn').addEventListener('click', e => {
     const input = document.getElementById('mypEditorEmailInput');
     const email = input.value.trim().toLowerCase();
-    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { alert('Ingresa un correo válido.'); return; }
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { avisar(e.currentTarget, 'Ingresa un correo válido.'); return; }
     if (!_editingEmails.includes(email)) _editingEmails.push(email);
     input.value = '';
     _renderEditors();
   });
 
-  document.getElementById('mypFormSaveBtn').addEventListener('click', async () => {
+  document.getElementById('mypFormSaveBtn').addEventListener('click', async e => {
+    const btn = e.currentTarget;
     const nombre    = document.getElementById('mypFormNombre').value.trim();
     const direccion = document.getElementById('mypFormDireccion').value.trim();
     const tipo       = document.getElementById('mypFormTipo').value;
-    if (!nombre) { alert('El proyecto necesita un nombre.'); return; }
+    if (!nombre) { avisar(btn, 'El proyecto necesita un nombre.'); return; }
 
     // Firestore no acepta objetos con propiedades 'undefined' — normalizar
     // ids/campos numéricos ausentes a null antes de guardar. 'nombre' ya no
@@ -382,7 +385,7 @@ export function initMyProjectsModal() {
       }
       _closeForm();
     } catch (err) {
-      alert(err.message);
+      avisar(btn, err.message);
     }
   });
 

@@ -140,7 +140,7 @@ onAuthStateChanged(auth, user => {
   if (user && _domainOk(user.email)) {
     _currentUser = user;
     _hideOverlay();
-    _paintUserChip(user);
+    paintUserChip();
   } else {
     if (user && !_domainOk(user.email)) signOut(auth);
     _currentUser = null;
@@ -149,7 +149,11 @@ onAuthStateChanged(auth, user => {
   _resolveReady();
 });
 
-function _paintUserChip(user) {
+/** Pone el usuario en la barra. Se exporta para app/ (React), que vuelve a crear
+ *  la barra al cambiar de visor sin recargar; sin sesión no hace nada. */
+export function paintUserChip() {
+  const user = _currentUser;
+  if (!user) return;
   document.querySelectorAll('.topbar-actions, .header-actions').forEach(bar => {
     if (bar.querySelector('.auth-user-chip')) return;
     const chip = document.createElement('span');

@@ -38,6 +38,19 @@ Luego abrir `http://localhost:8000` en el navegador.
 
 > Los módulos JS (`type="module"`) requieren servidor HTTP. No funcionan abriendo el HTML directamente como archivo local.
 
+### Versión React (todos los visores; en desarrollo)
+
+Requiere Node. Vive en `app/` y no reemplaza todavía a los visores de la raíz.
+
+```
+npm install
+npm run dev      # http://localhost:5173/app/venta.html (y el resto desde el menú)
+npm test
+npm run build    # genera dist/
+```
+
+Cada push a `main` corre `.github/workflows/publicar.yml`: prueba, compila y publica en GitHub Pages los visores antiguos en la raíz y la versión React en `/app/` (por ejemplo `/app/venta.html`). No se sube `dist/` al repo.
+
 ## Estructura del proyecto
 
 ```
