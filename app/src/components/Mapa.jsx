@@ -1,0 +1,205 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import { dentro } from '../lib/geo.js';
+import { copiarHtml } from '../lib/portapapeles.js';
+import { dec, entero, esc, findCol, ordenTipologia, plural, promedio } from '../lib/util.js';
+import { dibujarPoligono } from './dibujo.js';
+import { BotonCopiar, Flotante, seguirPuntero } from './ui.jsx';
+
+const ESCALA = [[239, 68, 68], [245, 158, 11], [34, 197, 94], [59, 130, 246]]; // barato → caro
+function colorValor(v, min, max) {
+  if (min === max) return '#94a3b8';
+  const t = Math.max(0, Math.min(1, (v - min) / (max - min))) * 3, i = Math.min(2, Math.floor(t));
+  return `rgb(${ESCALA[i].map((c, k) => Math.round(c + (ESCALA[i + 1][k] - c) * (t - i))).join(',')})`;
+}
+
+const fila = (k, v) => v === '' || v == null ? '' : `<tr><td class="pp-key">${esc(k)}</td><td class="pp-val">${v}</td></tr>`;
+
+/** Métricas que se muestran en popup, ranking y tabla: las mismas de Distribución. */
+const metricasDe = ctx => ctx.visor.distribucion.metricas
+  .map(m => ({ ...m, col: findCol(ctx.columns, m.cands, true) })).filter(m => m.col);
+
+function popup(p, ctx, metricas) {
+  const { cols, columns, visor } = ctx, estado = findCol(columns, ['estado']);
+  const links = p.filas.map(r => r.Link).filter(l => /^https?:\/\//.test(l)).slice(0, 5);
+  return `<table class="map-popup">
+    ${fila(cols.proy, `<strong>${esc(p.nombre)}</strong>`)}
+    ${fila(cols.dueno, esc(p.filas[0][cols.dueno]))}${estado ? fila('Estado', esc(p.filas[0][estado])) : ''}
+    ${cols.tipo ? fila('Tipologías', esc([...new Set(p.filas.map(r => visor.tipoDe(r[cols.tipo])).filter(Boolean))].sort(ordenTipologia).join(', '))) : ''}
+    ${cols.peso ? fila('Disponibles', entero(p.filas.reduce((s, r) => s + (Number(r[cols.peso]) || 0), 0))) : ''}
+    ${metricas.map(m => fila(m.label, p.valores[m.id] == null ? '' : m.fmt(p.valores[m.id]))).join('')}
+    ${links.length ? fila('Publicación', links.map((l, i) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer">Ver${links.length > 1 ? ` ${i + 1}` : ''}</a>`).join(' · ')) : ''}
+  </table>`;
+}
+
+const ICONO_MP = `<div class="mp-map-marker"><svg width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="#fff" stroke="#96323C" stroke-width="2.5"/><polyline points="8,23 18,13 28,23" fill="none" stroke="#96323C" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+
+/** Disponibles (o publicaciones, si los datos no traen stock) por tipología. */
+function resumenStock({ filas, cols, visor }) {
+  const n = new Map();
+  let total = 0;
+  for (const r of filas) {
+    const v = cols.peso ? Number(r[cols.peso]) || 0 : 1, t = visor.tipoDe(r[cols.tipo]) || '—';
+    n.set(t, (n.get(t) ?? 0) + v); total += v;
+  }
+  return [{ label: cols.peso ? 'Total disponible' : 'Publicaciones', value: entero(total) },
+    ...[...n].sort(([a], [b]) => ordenTipologia(a, b)).map(([t, v]) => ({ label: t, value: `${entero(v)} (${total ? Math.round(v / total * 100) : 0}%)` }))];
+}
+
+export function Mapa({ ctx, activo, estadoGeo, onZona, onDeshacer }) {
+  const div = useRef(), mapa = useRef(), dibujo = useRef(), vista = useRef(null);
+  const [calor, setCalor] = useState(null); // null = numerado; si no, id de la métrica
+  const [satelite, setSatelite] = useState(false), [widget, setWidget] = useState({});
+  const [seleccionando, setSeleccionando] = useState(false);
+  const [zona, setZona] = useState(null); // polígono recién dibujado, esperando decisión
+  const [marcada, setMarcada] = useState(null), [dejar, setDejar] = useState(true);
+  const [ancho, setAncho] = useState(null);
+
+  const metricas = useMemo(() => metricasDe(ctx), [ctx]);
+  const puntos = useMemo(() => ctx.puntos.map(p => ({
+    ...p, valores: Object.fromEntries(metricas.map(m => [m.id, promedio(p.filas.map(r => ctx.visor.num(r[m.col])))])),
+  })), [ctx, metricas]);
+  const calores = ctx.visor.mapa.calor.filter(c => metricas.some(m => m.id === c.id));
+  const mCalor = calores.find(c => c.id === calor);
+  const valores = mCalor ? puntos.map(p => p.valores[calor]).filter(v => v != null) : [];
+  const min = Math.min(...valores), max = Math.max(...valores);
+
+  // ── Mapa base ──
+  useEffect(() => {
+    const m = mapa.current = L.map(div.current, { zoomSnap: 0.5, wheelPxPerZoomLevel: 350 }).setView([-33.45, -70.65], 11);
+    const ro = new ResizeObserver(() => m.invalidateSize());
+    ro.observe(div.current);
+    return () => { ro.disconnect(); m.remove(); };
+  }, []);
+
+  useEffect(() => {
+    const capa = satelite
+      ? L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community' })
+      : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://openstreetmap.org">OpenStreetMap</a> contributors' });
+    capa.addTo(mapa.current);
+    return () => capa.remove();
+  }, [satelite]);
+
+  // ── Marcadores ──
+  useEffect(() => {
+    if (!activo) return;
+    const g = L.layerGroup().addTo(mapa.current), { mp } = ctx;
+    puntos.forEach((p, i) => {
+      const v = p.valores[calor];
+      const marca = mCalor
+        ? L.circleMarker(p, { radius: 9, fillColor: v == null ? '#94a3b8' : colorValor(v, min, max), color: '#fff', weight: 1.5, fillOpacity: 0.96, className: 'price-marker' })
+        : L.marker(p, { icon: L.divIcon({ className: '', html: `<div class="num-marker">${i + 1}</div>`, iconSize: [28, 28], popupAnchor: [0, -16] }) });
+      marca.bindPopup(() => popup(p, ctx, metricas), { maxWidth: 340 }).addTo(g);
+    });
+    if (mp.inMapa && mp.coords) {
+      const tipos = mp.tipologias.filter(t => t.nombre).map(t =>
+        fila(t.nombre, metricas.filter(m => m.mp?.(t) != null).map(m => `${m.fmt(m.mp(t))} ${m.unidad}`).join(' · ') || '—')).join('');
+      L.marker(mp.coords, { icon: L.divIcon({ className: '', html: ICONO_MP, iconSize: [36, 36], popupAnchor: [0, -20] }), zIndexOffset: 1000 })
+        .bindPopup(`<table class="map-popup">${fila('Mi Proyecto', `<strong>${esc(mp.nombre)}</strong>`)}${tipos}</table>`, { maxWidth: 340 }).addTo(g);
+    }
+    return () => g.remove();
+  }, [activo, puntos, ctx, metricas, calor, mCalor, min, max]);
+
+  // Encuadra una sola vez por carga de datos: filtrar no debe mover el mapa.
+  useEffect(() => {
+    if (!activo || !puntos.length || vista.current === ctx.raw) return;
+    vista.current = ctx.raw;
+    mapa.current.invalidateSize();
+    mapa.current.fitBounds(puntos.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 16 });
+    setMarcada(null); setZona(null);
+  }, [activo, puntos, ctx.raw]);
+
+  // ── Selección por zona ──
+  useEffect(() => {
+    if (!seleccionando) return;
+    dibujo.current = dibujarPoligono(mapa.current, { onListo: pts => { setSeleccionando(false); setZona(pts); } });
+    const esc = e => { if (e.key === 'Escape') setSeleccionando(false); };
+    document.addEventListener('keydown', esc);
+    return () => { dibujo.current.cancelar(); document.removeEventListener('keydown', esc); };
+  }, [seleccionando]);
+
+  useEffect(() => {
+    const pol = zona ?? marcada;
+    if (!pol) return;
+    const capa = L.polygon(pol, { color: '#1e3a5f', weight: 2.5, dashArray: zona ? '5 3' : null, fillColor: '#3b82f6', fillOpacity: zona ? 0.12 : 0.07, interactive: false }).addTo(mapa.current);
+    return () => capa.remove();
+  }, [zona, marcada]);
+
+  const enZona = useMemo(() => zona ? puntos.filter(p => dentro(p, zona)).map(p => p.nombre) : [], [zona, puntos]);
+  const resolver = mantener => { onZona(enZona, mantener); setMarcada(dejar ? zona : null); setZona(null); };
+
+  useEffect(() => {
+    if (!onDeshacer || !activo) return;
+    const tecla = e => {
+      // En un campo de texto, Ctrl+Z debe seguir deshaciendo lo escrito.
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.target.closest('input, textarea, select')) { e.preventDefault(); onDeshacer(); }
+    };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [onDeshacer, activo]);
+
+  const mRank = mCalor ?? calores[0];
+  const ranking = !mRank ? [] : puntos.filter(p => p.valores[mRank.id] != null).sort((a, b) => b.valores[mRank.id] - a.valores[mRank.id]);
+
+  const copiar = () => {
+    const { cols } = ctx, conStock = !!cols.stock, b = 'font-size:8pt;padding:6px 10px;white-space:nowrap;font-family:Roboto,Arial,sans-serif;';
+    const td = (v, num, extra = '') => `<td style="${b}border:1px solid #e5e7eb;color:#0f172a;text-align:${num ? 'right' : 'left'};${extra}">${esc(v)}</td>`;
+    const th = v => `<th style="${b}background:#1e3a5f;color:#fff;font-weight:700;border:1px solid #1e3a5f;text-align:left;">${esc(v)}</th>`;
+    const stock = p => p.filas.reduce((s, r) => s + (Number(r[cols.stock]) || 0), 0);
+    const negrita = 'font-weight:700;background:#f8fafc;';
+    const cuerpo = puntos.map((p, i) => `<tr>${td(i + 1)}${td(p.nombre)}${td(p.filas[0][cols.dueno] || '—')}${conStock ? td(entero(stock(p)), true) : ''}${metricas.map(m => td(p.valores[m.id] == null ? '—' : m.fmt(p.valores[m.id]), true)).join('')}</tr>`).join('');
+    const pie = `<tr>${td('')}${td('Resumen', false, negrita)}${td('')}${conStock ? td(entero(puntos.reduce((s, p) => s + stock(p), 0)), true, negrita) : ''}${metricas.map(m => { const v = promedio(puntos.map(p => p.valores[m.id])); return td(v == null ? '—' : m.fmt(v), true, negrita); }).join('')}</tr>`;
+    return copiarHtml(`<table style="border-collapse:collapse;"><thead><tr>${['N°', cols.proy, cols.dueno ?? '', ...(conStock ? ['Stock total'] : []), ...metricas.map(m => m.label)].map(th).join('')}</tr></thead><tbody>${cuerpo}</tbody><tfoot>${pie}</tfoot></table>`);
+  };
+
+  const alternar = k => setWidget({ ...widget, [k]: !widget[k] });
+  const modo = (on, props, texto) => <button type="button" aria-pressed={!!on} className={`map-mode-btn${on ? ' active' : ''}`} {...props}>{texto}</button>;
+  const redimensionar = e => { const w = e.currentTarget.nextSibling.offsetWidth; seguirPuntero(e, dx => setAncho(Math.max(180, Math.min(680, w - dx)))); };
+
+  return (
+    <>
+      {estadoGeo && <div className={`geocode-status ${estadoGeo.tipo}`}>{estadoGeo.texto}</div>}
+      <div className={`map-wrapper${mCalor && !satelite ? ' dark-mode' : ''}`}>
+        <div className="map-main">
+          <div className="map-toolbar">
+            {modo(!mCalor, { onClick: () => setCalor(null) }, 'General')}
+            {calores.map(c => <span key={c.id}>{modo(calor === c.id, { onClick: () => setCalor(c.id) }, `Calor ${c.label}`)}</span>)}
+            {modo(widget.filtros, { onClick: () => alternar('filtros') }, '≣ Filtros')}
+            {modo(widget.resumen, { onClick: () => alternar('resumen') }, '≣ Resumen')}
+            {modo(seleccionando, { onClick: () => { setZona(null); setSeleccionando(!seleccionando); }, title: 'Dibuja un polígono para mantener o excluir proyectos. Esc para cancelar.' }, '⬚ Seleccionar zona')}
+            {onDeshacer && <button type="button" className="map-mode-btn map-undo-btn" title="Deshacer la última selección (Ctrl+Z)" onClick={onDeshacer}>↩ Deshacer</button>}
+            {marcada && <button type="button" className="map-mode-btn map-clearpoly-btn" onClick={() => setMarcada(null)}>✕ Limpiar zona</button>}
+            {modo(satelite, { onClick: () => setSatelite(!satelite) }, 'Satélite')}
+            <BotonCopiar accion={copiar}>Copiar tabla</BotonCopiar>
+          </div>
+          <div className="map mapa-marco">
+            <div ref={div} className="mapa-lienzo" />
+            {mCalor && valores.length > 0 && <div className="map-price-legend mapa-leyenda"><span className="leg-lbl">{mCalor.fmt(min)}</span><div className="leg-bar" /><span className="leg-lbl">{mCalor.fmt(max)} {mCalor.unidad}</span></div>}
+            <div className="map-count-ctrl mapa-contador">{puntos.length ? `Mostrando ${plural(puntos.length, 'proyecto')}` : 'Sin proyectos ubicados con los filtros actuales'}</div>
+            {widget.filtros && <Flotante titulo="Filtros activos" filas={ctx.resumen} vacio="Sin filtros aplicados" onCerrar={() => alternar('filtros')} />}
+            {widget.resumen && <Flotante titulo="Resumen" top={widget.filtros ? 130 : 10} filas={resumenStock(ctx)} onCerrar={() => alternar('resumen')} />}
+            {zona && <div className="map-sel-panel mapa-seleccion">
+              <div className="map-sel-count">{plural(enZona.length, 'proyecto')} en la zona</div>
+              <button type="button" className="sel-btn sel-btn-keep" disabled={!enZona.length} onClick={() => resolver(true)}>Mantener solo estos</button>
+              <button type="button" className="sel-btn sel-btn-excl" disabled={!enZona.length} onClick={() => resolver(false)}>Excluir estos</button>
+              <label className="sel-check-row"><input type="checkbox" checked={dejar} onChange={e => setDejar(e.target.checked)} /><span>Dejar zona marcada</span></label>
+              <button type="button" className="sel-btn sel-btn-ghost" onClick={() => setZona(null)}>Cancelar</button>
+            </div>}
+          </div>
+        </div>
+        <div className="map-ranking-resizer" onPointerDown={redimensionar} />
+        <div className="map-ranking" style={ancho ? { width: ancho } : undefined}>
+          {mRank && <div className="map-ranking-title">Proyectos ({ranking.length}) · <span className="sin-mayus">{mRank.label}</span> ↓</div>}
+          {ranking.map((p, i) => (
+            <div key={p.nombre} className="map-ranking-item clicable" onClick={() => mapa.current.panTo(p)}>
+              <span className="rk-pos">#{i + 1}</span>
+              <div className="rk-name">{p.nombre}</div>
+              <div className="rk-prop">{p.filas[0][ctx.cols.dueno]}</div>
+              <div className="rk-metrics">{metricas.map(m => p.valores[m.id] != null && <div key={m.id} className={`rk-metric${m.id === mRank.id ? ' rk-ufm2' : ''}`}><span>{m.id === 'util' ? 'm² útil' : m.label} </span>{m.id === 'util' ? dec(p.valores.util, 1) : m.fmt(p.valores[m.id])}</div>)}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}

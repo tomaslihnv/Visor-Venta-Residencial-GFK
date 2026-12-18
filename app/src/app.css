@@ -1,0 +1,54 @@
+/* Solo lo que no existe en styles/ (que comparten los visores antiguos). */
+[hidden] { display: none !important; }
+button:disabled { cursor: not-allowed; opacity: 0.5; }
+:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+.clicable { cursor: pointer; }
+.sin-mayus { text-transform: none; }
+.content { position: relative; }
+.content.sin-margen { padding: 0; }
+.file-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghost-btn.activo { background: rgba(255,255,255,0.14); }
+.ctrl-label { font-size: 11px; text-transform: uppercase; color: #6b7280; font-weight: 600; letter-spacing: 0.04em; }
+
+/* Sidebar */
+.mp-panel-header { gap: 6px; cursor: default; }
+.panel-titulo { display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; margin-right: auto; }
+.mp-panel.filter-drop-active { outline: 2px dashed #3b82f6; outline-offset: 6px; border-radius: 4px; }
+.fila-botones { display: flex; gap: 8px; }
+.fila-botones .primary { flex: 1; }
+.grupo-titulo { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: #374151; }
+.grupo-titulo button, .aviso-excluidos button { background: none; border: 0; padding: 0; font-size: 11px; color: #2563eb; }
+.aviso-excluidos { font-size: 12px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 8px; display: flex; justify-content: space-between; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chips button { border: 1px solid #d1d5db; background: #fff; color: #374151; border-radius: 14px; padding: 4px 11px; font-size: 12px; transition: background .12s; }
+.chips button:hover { background: #f3f4f6; }
+.chips button.activo { background: #1e3a5f; border-color: #1e3a5f; color: #fff; }
+.rango-tipo { display: grid; grid-template-columns: 30px 1fr; align-items: center; margin-bottom: 5px; font-size: 12px; color: #6b7280; }
+
+/* Gráficos */
+.sin-datos { display: grid; place-items: center; height: 100%; }
+
+/* Mapas */
+.mapa-marco { position: relative; }
+.mapa-lienzo { position: absolute; inset: 0; z-index: 0; }
+.mapa-leyenda { position: absolute; left: 10px; bottom: 10px; z-index: 900; }
+.mapa-contador { position: absolute; right: 10px; bottom: 24px; z-index: 900; }
+.mapa-seleccion { top: 10px; left: 54px; }
+.map-toolbar { flex-wrap: wrap; }
+.map-toolbar .primary-btn { margin-left: auto; }
+
+/* Consultas */
+.consultas { position: relative; height: 100%; display: flex; flex-direction: column; }
+.consultas > * { flex: 1; min-height: 0; }
+.area-consulta { position: relative; }
+.comuna-flotante { position: absolute; top: 16px; left: 60px; z-index: 1000; width: 280px; display: flex; flex-direction: column; gap: 10px; }
+.consulta-error { flex: none !important; display: flex; justify-content: space-between; gap: 12px; margin: 12px; padding: 10px 14px; font-size: 13px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; }
+.consulta-error button { background: none; border: 0; color: inherit; font-size: 16px; line-height: 1; }
+.previa, .recurrentes { display: flex; flex-direction: column; gap: 14px; padding: 20px; overflow: auto; }
+.previa-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.previa-filtros > * { padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: #fff; }
+.velo { position: fixed; inset: 0; z-index: 2000; background: rgba(15,23,42,0.45); display: grid; place-items: center; }
+.formulario { width: min(420px, 92%); display: flex; flex-direction: column; gap: 12px; }
+.opciones-tipo { display: flex; gap: 14px; font-size: 13px; }
+.comuna-query-row.fin { justify-content: flex-end; }
+.area-draw-bar { width: max-content; max-width: calc(100% - 24px); }

@@ -42,6 +42,15 @@ js/
 
 > **Importante:** `js/renta/` y `js/` (venta) son módulos independientes que NO importan de `js/core/`. Funcionan solos. No modificarlos para arreglar algo en core/ — son sistemas separados.
 
+## Versión React (`app/`)
+
+Reescritura en curso con Vite (Venta y Renta listos; los visores de la raíz siguen siendo los publicados y no se tocan desde acá).
+
+- `app/src/visores/*.js` — config de cada visor: columnas, filtros, KPIs, métricas. **Lo específico de un visor va acá.**
+- `app/src/components/` — interfaz común; `app/src/charts/` — configuraciones de Chart.js; `app/src/lib/` — lógica sin DOM.
+- `App.jsx` calcula `ctx` una vez y todas las pestañas lo reciben. Copiar imagen/tabla: solo `lib/portapapeles.js`.
+- Reusa `shared/` (login, Firestore) y `styles/`. El formato de los filtros guardados es el mismo de los visores antiguos: no cambiarlo.
+
 ## Cómo crear un visor nuevo
 
 ### Paso 1 — Definir el config.js

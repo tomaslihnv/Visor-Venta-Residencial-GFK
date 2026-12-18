@@ -38,6 +38,17 @@ Luego abrir `http://localhost:8000` en el navegador.
 
 > Los módulos JS (`type="module"`) requieren servidor HTTP. No funcionan abriendo el HTML directamente como archivo local.
 
+### Versión React (Venta y Renta, en desarrollo)
+
+Requiere Node. Vive en `app/` y no reemplaza todavía a los visores de la raíz.
+
+```
+npm install
+npm run dev      # http://localhost:5173/app/venta.html  y  /app/renta.html
+npm test
+npm run build    # genera dist/
+```
+
 ## Estructura del proyecto
 
 ```
