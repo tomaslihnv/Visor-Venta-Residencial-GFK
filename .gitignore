@@ -45,3 +45,4 @@ restaurantes.json
 # React (Vite)
 /node_modules/
 /dist/
+/_site/
