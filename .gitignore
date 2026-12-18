@@ -41,3 +41,7 @@ graphify-out/
 # Archivos temporales de testeo
 test.json
 restaurantes.json
+
+# React (Vite)
+/node_modules/
+/dist/

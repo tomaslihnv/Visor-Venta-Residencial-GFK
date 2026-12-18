@@ -1,0 +1,120 @@
+// Pestañas que necesitan la serie mensual de la API de Inciti (hoy, solo Venta).
+import { useMemo, useState } from 'react';
+import { alfa, negrita } from '../charts/comun.js';
+import { FRESH_COL } from '../lib/filtros.js';
+import { descargarExcel } from '../lib/excel.js';
+import { monthKeyToQuarter, ordenTipologia, plural, quarterSortKey } from '../lib/util.js';
+import { PanelGrafico } from './Graficos.jsx';
+import { Icono } from './Icono.jsx';
+import { Boton, Selector, useOpciones } from './ui.jsx';
+
+const SoloApi = () => <p className="hint">Esta vista solo está disponible para proyectos consultados a Inciti (por área, comuna o consulta recurrente): el Excel no trae el histórico mensual.</p>;
+
+export function Actualizacion({ ctx, F, setF }) {
+  const [ops, set] = useOpciones('actualizacion', { prop: 'auto' });
+  const { raw, cols } = ctx;
+  // Un punto por proyecto, sobre todos los datos: si no, el filtro escondería los trimestres que permite elegir.
+  const porProyecto = useMemo(() => {
+    const m = new Map();
+    for (const r of raw) { const p = r[cols.proy], q = monthKeyToQuarter(r[FRESH_COL]); if (p && q && !m.has(p)) m.set(p, q); }
+    return m;
+  }, [raw, cols]);
+  const config = useMemo(() => {
+    const trimestres = [...new Set(porProyecto.values())].sort((a, b) => quarterSortKey(a) - quarterSortKey(b));
+    if (!trimestres.length) return null;
+    const n = trimestres.map(q => [...porProyecto.values()].filter(x => x === q).length);
+    const color = q => !F.freshMin || quarterSortKey(q) >= quarterSortKey(F.freshMin) ? '#16a34a' : '#94a3b8';
+    return {
+      type: 'bar',
+      data: { labels: trimestres, datasets: [{ data: n, backgroundColor: trimestres.map(q => alfa(color(q), 0.55)), borderColor: trimestres.map(color), borderWidth: 1, borderRadius: 2 }] },
+      options: {
+        layout: { padding: { top: 24 } },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: i => ` ${plural(i.raw, 'proyecto')} con su último dato en ese trimestre` } } },
+        scales: {
+          x: { title: { display: true, text: 'Trimestre de última actualización' }, grid: { display: false } },
+          y: { beginAtZero: true, title: { display: true, text: 'Proyectos' }, ticks: { precision: 0 } },
+        },
+      },
+      plugins: [{ id: 'conteos', afterDatasetsDraw(chart) {
+        const c = chart.ctx;
+        c.save(); c.font = negrita(11); c.fillStyle = '#334155'; c.textAlign = 'center'; c.textBaseline = 'bottom';
+        chart.getDatasetMeta(0).data.forEach((b, i) => c.fillText(n[i], b.x, b.y - 3));
+        c.restore();
+      } }],
+    };
+  }, [porProyecto, F.freshMin]);
+
+  if (!config) return <SoloApi />;
+  const pasan = [...porProyecto.values()].filter(q => !F.freshMin || quarterSortKey(q) >= quarterSortKey(F.freshMin)).length;
+  return <PanelGrafico config={config} ops={ops} set={set} controles={<>
+    <Selector label="Mostrar desde" valor={F.freshMin ?? ''} opciones={[['', 'Sin filtro'], ...config.data.labels.map(q => [q, `${q} en adelante`])]}
+      onChange={q => setF({ ...F, freshMin: q || null })} />
+    <span className="muted">{F.freshMin ? `${pasan} de ${plural(porProyecto.size, 'proyecto')} con datos desde ${F.freshMin}` : `${plural(porProyecto.size, 'proyecto')} en total`}</span>
+  </>} />;
+}
+
+/** Serie mensual por tipología de los proyectos que pasan los filtros. */
+function serieMensual(entidades, filas) {
+  const permitidos = new Set(filas.map(r => `${r['Edificio']}::${r['Tipología']}`)), acum = new Map();
+  for (const e of entidades) for (const p of e.periods ?? []) for (const s of p.stages ?? []) for (const g of s.programs ?? []) {
+    const tipo = String(g.program ?? '').replace(/^(\d+D)\d+B$/i, '$1');
+    if (!permitidos.has(`${e.name}::${tipo}`)) continue;
+    const k = `${p.key}::${tipo}`;
+    if (!acum.has(k)) acum.set(k, { key: p.key, mes: p.label ?? p.key, tipo, disp: 0, ventas: 0, precio: 0, n: 0 });
+    const a = acum.get(k), precio = Number(g.priceUF);
+    a.disp += Number(g.available) || 0; a.ventas += Number(g.netSales) || 0;
+    if (precio > 0) { a.precio += precio; a.n++; }
+  }
+  return [...acum.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+export function Absorcion({ ctx }) {
+  const [ops, set] = useOpciones('absorcion', { prop: 'auto' });
+  const [sel, setSel] = useState([]);
+  const { entidades, filas } = ctx;
+  const serie = useMemo(() => serieMensual(entidades, filas), [entidades, filas]);
+  const tipos = useMemo(() => [...new Set(serie.map(s => s.tipo))].sort(ordenTipologia), [serie]);
+  const config = useMemo(() => {
+    const activos = sel.filter(t => tipos.includes(t)), meses = new Map();
+    for (const s of serie) {
+      if (activos.length && !activos.includes(s.tipo)) continue;
+      const m = meses.get(s.key) ?? { mes: s.mes, disp: 0, ventas: 0, precio: 0, n: 0 };
+      for (const k of ['disp', 'ventas', 'precio', 'n']) m[k] += s[k];
+      meses.set(s.key, m);
+    }
+    if (!meses.size) return null;
+    const m = [...meses.values()];
+    const linea = (label, data, color, yAxisID, extra) => ({ type: 'line', label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, tension: 0.15, yAxisID, ...extra });
+    const eje = (text, position, extra) => ({ type: 'linear', position, beginAtZero: true, title: { display: true, text }, ticks: { precision: 0 }, grid: { drawOnChartArea: position === 'left' }, ...extra });
+    return {
+      type: 'bar',
+      data: { labels: m.map(x => x.mes), datasets: [
+        { type: 'bar', label: 'Unidades disponibles (oferta)', data: m.map(x => x.disp), backgroundColor: alfa('#3b82f6', 0.55), borderColor: '#3b82f6', borderWidth: 1, borderRadius: 2, yAxisID: 'y', order: 2 },
+        linea('Ventas netas del mes', m.map(x => x.ventas), '#16a34a', 'y1', { order: 1 }),
+        linea('Precio promedio (Ticket UF)', m.map(x => x.n ? +(x.precio / x.n).toFixed(1) : null), '#f59e0b', 'y2', { borderDash: [5, 3], spanGaps: true, order: 0 }),
+      ] },
+      options: {
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { title: { display: true, text: 'Mes' }, ticks: { maxRotation: 45, maxTicksLimit: 24 }, grid: { display: false } },
+          y: eje('Unidades disponibles', 'left'), y1: eje('Ventas netas del mes', 'right'),
+          y2: eje('Precio promedio (UF)', 'right', { beginAtZero: false }),
+        },
+      },
+    };
+  }, [serie, tipos, sel]);
+
+  if (!entidades.length) return <SoloApi />;
+  // El Excel lleva siempre todas las tipologías, una por hoja, aunque el gráfico muestre solo algunas.
+  const exportar = () => descargarExcel(Object.fromEntries(tipos.map(t => [t, serie.filter(s => s.tipo === t).map(s => ({
+    'Mes': s.mes, 'Período Key': s.key, 'Unidades Disponibles': s.disp, 'Ventas Netas': s.ventas,
+    'Precio Promedio (UF)': s.n ? +(s.precio / s.n).toFixed(1) : null,
+  }))])), `absorcion_por_tipologia_${Date.now()}.xlsx`);
+  return <PanelGrafico config={config} ops={ops} set={set} resumen={ctx.resumen} controles={<>
+    <div className="distrib-ratio-row">
+      <Boton activo={!sel.length} onClick={() => setSel([])}>Todas</Boton>
+      {tipos.map(t => <Boton key={t} activo={sel.includes(t)} onClick={() => setSel(sel.includes(t) ? sel.filter(x => x !== t) : [...sel, t])}>{t}</Boton>)}
+    </div>
+    <button type="button" className="ctrl-opts-btn" disabled={!tipos.length} title="Una hoja por tipología, con la serie mensual" onClick={exportar}><Icono n="bajar" /> Exportar XLSX</button>
+  </>} />;
+}
