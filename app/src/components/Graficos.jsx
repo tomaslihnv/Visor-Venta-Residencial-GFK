@@ -24,15 +24,22 @@ export function PanelGrafico({ config, ops, set, controles, capas, visual, resum
     // Las etiquetas movidas a mano siguen en su lugar al cambiar el formato, mientras digan lo mismo.
     const etiquetas = Object.entries(config.options.plugins?.annotation?.annotations ?? {}).filter(([, a]) => a.label);
     for (const [k, { label }] of etiquetas) if (movidas.current[k]?.content === label.content) Object.assign(label, movidas.current[k]);
-    chart.current = new Chart(canvas.current, {
-      ...config,
-      options: { responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, ...config.options },
-    });
+    const options = { responsive: true, maintainAspectRatio: false, animation: { duration: 300 }, ...config.options };
+    const c = chart.current, previos = c?.config.plugins ?? [], nuevos = config.plugins ?? [];
+    // Mismo tipo y mismos plugins: se actualiza el gráfico que ya está, en vez de rearmarlo desde cero.
+    if (c && c.config.type === config.type && previos.length === nuevos.length && previos.every((p, i) => p === nuevos[i])) {
+      c.data = config.data; c.options = options; c.update();
+    } else {
+      c?.destroy();
+      chart.current = new Chart(canvas.current, { ...config, options });
+    }
     return () => {
       for (const [k, { label: { content, xAdjust, yAdjust } }] of etiquetas) movidas.current[k] = { content, xAdjust, yAdjust };
-      chart.current.destroy(); chart.current = null;
     };
   }, [config]);
+  // Sin datos el canvas desaparece: el gráfico se va con él.
+  useEffect(() => { if (!config) { chart.current?.destroy(); chart.current = null; } }, [config]);
+  useEffect(() => () => chart.current?.destroy(), []);
 
   return (
     <>
