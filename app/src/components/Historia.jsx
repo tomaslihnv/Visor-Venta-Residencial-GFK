@@ -69,6 +69,31 @@ function serieMensual(entidades, filas) {
 }
 
 const pctAbsorcion = (ventas, disp) => disp > 0 ? +(ventas / disp * 100).toFixed(1) : null;
+const pct1 = v => `${v.toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+// "2024-Q1" → "1T 24", como en los informes.
+const nombreTrimestre = q => `${q.slice(6)}T ${q.slice(2, 4)}`;
+
+// Rotula cada punto del % de absorción y enmarca el último, como en los informes.
+const rotulosPct = { id: 'rotulosPct', afterDatasetsDraw(chart) {
+  const i = chart.data.datasets.findIndex(d => d.yAxisID === 'y3');
+  if (i < 0 || !chart.isDatasetVisible(i)) return;
+  const c = chart.ctx, d = chart.data.datasets[i], pts = chart.getDatasetMeta(i).data;
+  const ultimo = d.data.findLastIndex(v => v != null);
+  c.save(); c.textAlign = 'center'; c.textBaseline = 'bottom';
+  pts.forEach((p, j) => {
+    const v = d.data[j]; if (v == null) return;
+    const t = pct1(v), y = p.y - 8;
+    c.font = j === ultimo ? negrita(12) : '11px sans-serif';
+    if (j === ultimo) {
+      const w = c.measureText(t).width + 10;
+      c.fillStyle = '#fff'; c.fillRect(p.x - w / 2, y - 17, w, 19);
+      c.strokeStyle = d.borderColor; c.lineWidth = 2; c.strokeRect(p.x - w / 2, y - 17, w, 19);
+      c.fillStyle = d.borderColor;
+    } else c.fillStyle = '#475569';
+    c.fillText(t, p.x, y);
+  });
+  c.restore();
+} };
 
 // Lo que se puede mostrar u ocultar en el gráfico de absorción.
 const SERIES_ABS = [
@@ -76,7 +101,7 @@ const SERIES_ABS = [
 ];
 
 export function Absorcion({ ctx }) {
-  const [ops, set] = useOpciones('absorcion', { prop: 'auto', desde: '', hasta: '', grilla: true, series: { disp: true, ventas: true, pct: true, precio: true } });
+  const [ops, set] = useOpciones('absorcion', { prop: 'auto', periodo: 'mes', desde: '', hasta: '', grilla: true, series: { disp: true, ventas: true, pct: true, precio: true } });
   const [sel, setSel] = useState([]);
   const { entidades, filas } = ctx;
   const serie = useMemo(() => serieMensual(entidades, filas), [entidades, filas]);
@@ -87,41 +112,59 @@ export function Absorcion({ ctx }) {
     for (const s of serie) {
       if (activos.length && !activos.includes(s.tipo)) continue;
       if ((ops.desde && s.key < ops.desde) || (ops.hasta && s.key > ops.hasta)) continue;
-      const m = porMes.get(s.key) ?? { mes: s.mes, disp: 0, ventas: 0, precio: 0, n: 0 };
+      const q = ops.periodo === 'trimestre' && monthKeyToQuarter(s.key);
+      const k = q || s.key;
+      const m = porMes.get(k) ?? { mes: q ? nombreTrimestre(q) : s.mes, disp: 0, ventas: 0, precio: 0, n: 0, meses: new Set() };
       for (const k of ['disp', 'ventas', 'precio', 'n']) m[k] += s[k];
-      porMes.set(s.key, m);
+      m.meses.add(s.key);
+      porMes.set(k, m);
     }
     const ver = ops.series;
     if (!porMes.size || !SERIES_ABS.some(([k]) => ver[k])) return null;
-    const m = [...porMes.values()];
+    // Por trimestre: ventas del trimestre, oferta promedio de sus meses y % = absorción mensual promedio.
+    const m = [...porMes.values()].map(x => ({ ...x, pct: pctAbsorcion(x.ventas, x.disp), disp: Math.round(x.disp / x.meses.size) }));
     const linea = (label, data, color, yAxisID, extra) => ({ type: 'line', label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, tension: 0.15, yAxisID, ...extra });
     const datasets = [
       ver.disp && { type: 'bar', label: 'Unidades disponibles (oferta)', data: m.map(x => x.disp), backgroundColor: alfa('#3b82f6', 0.55), borderColor: '#3b82f6', borderWidth: 1, borderRadius: 2, yAxisID: 'y', order: 3 },
-      ver.ventas && linea('Ventas netas del mes', m.map(x => x.ventas), '#16a34a', 'y1', { order: 2 }),
-      ver.pct && linea('% Absorción (ventas / oferta)', m.map(x => pctAbsorcion(x.ventas, x.disp)), '#7c3aed', 'y3', { spanGaps: true, pointRadius: 2, order: 1 }),
+      ver.ventas && linea(ops.periodo === 'trimestre' ? 'Ventas netas del trimestre' : 'Ventas netas del mes', m.map(x => x.ventas), '#16a34a', 'y1', { order: 2 }),
+      ver.pct && linea('% Absorción mensual (ventas / oferta)', m.map(x => x.pct), '#96323C', 'y3', { spanGaps: true, borderWidth: 3, cubicInterpolationMode: 'monotone', order: 1 }),
       ver.precio && linea('Precio promedio (Ticket UF)', m.map(x => x.n ? +(x.precio / x.n).toFixed(1) : null), '#f59e0b', 'y2', { borderDash: [5, 3], spanGaps: true, order: 0 }),
     ].filter(Boolean);
     // Solo los ejes de lo que se ve; el primero va a la izquierda y es el único que dibuja la cuadrícula.
-    const titulos = { y: 'Unidades disponibles', y1: 'Ventas netas del mes', y3: '% Absorción', y2: 'Precio promedio (UF)' };
+    const titulos = { y: 'Unidades disponibles', y1: 'Ventas netas', y3: '% Absorción mensual', y2: 'Precio promedio (UF)' };
     const ids = Object.keys(titulos).filter(id => datasets.some(d => d.yAxisID === id));
     const scales = Object.fromEntries(ids.map((id, i) => [id, {
       type: 'linear', position: i ? 'right' : 'left', beginAtZero: id !== 'y2', title: { display: true, text: titulos[id] },
-      ticks: id === 'y3' ? { callback: v => `${v}%` } : { precision: 0 },
+      ticks: id === 'y3' ? { callback: pct1 } : { precision: 0 }, grace: id === 'y3' ? '25%' : 0,
       grid: { display: ops.grilla, drawOnChartArea: !i },
     }]));
     return {
       type: 'bar',
       data: { labels: m.map(x => x.mes), datasets },
+      plugins: [rotulosPct],
       options: {
+        layout: { padding: { top: 20 } },
         interaction: { mode: 'index', intersect: false },
         plugins: { tooltip: { callbacks: { label: i => ` ${i.dataset.label}: ${i.raw == null ? '—' : i.raw.toLocaleString('es-CL')}${i.dataset.yAxisID === 'y3' && i.raw != null ? '%' : ''}` } } },
         scales: {
-          x: { title: { display: true, text: 'Mes' }, ticks: { maxRotation: 45, autoSkip: false }, grid: { display: ops.grilla } },
+          x: { title: { display: true, text: ops.periodo === 'trimestre' ? 'Trimestre' : 'Mes' }, ticks: { maxRotation: 45, autoSkip: false }, grid: { display: ops.grilla } },
           ...scales,
         },
       },
     };
-  }, [serie, tipos, sel, ops.desde, ops.hasta, ops.grilla, ops.series]);
+  }, [serie, tipos, sel, ops.periodo, ops.desde, ops.hasta, ops.grilla, ops.series]);
+
+  // La frase de los informes, sobre los meses y tipologías que se ven.
+  const frase = useMemo(() => {
+    const activos = sel.filter(t => tipos.includes(t)), m = new Set();
+    let ventas = 0, disp = 0;
+    for (const s of serie) {
+      if ((activos.length && !activos.includes(s.tipo)) || (ops.desde && s.key < ops.desde) || (ops.hasta && s.key > ops.hasta)) continue;
+      ventas += s.ventas; disp += s.disp; m.add(s.key);
+    }
+    if (!m.size || !disp) return null;
+    return `En promedio, trimestralmente se venden alrededor de ${Math.round(ventas / m.size * 3).toLocaleString('es-CL')} unidades, el equivalente a un ${pct1(ventas / disp * 100)} del stock disponible al mes.`;
+  }, [serie, tipos, sel, ops.desde, ops.hasta]);
 
   if (!entidades.length) return <SoloApi />;
   // El Excel lleva siempre todas las tipologías, una por hoja, aunque el gráfico muestre solo algunas.
@@ -130,7 +173,8 @@ export function Absorcion({ ctx }) {
     '% Absorción': pctAbsorcion(s.ventas, s.disp),
     'Precio Promedio (UF)': s.n ? +(s.precio / s.n).toFixed(1) : null,
   }))])), `absorcion_por_tipologia_${Date.now()}.xlsx`);
-  return <PanelGrafico config={config} ops={ops} set={set} resumen={ctx.resumen} controles={<>
+  return <><PanelGrafico config={config} ops={ops} set={set} resumen={ctx.resumen} controles={<>
+    <Selector label="Agrupar" valor={ops.periodo} opciones={[['mes', 'Por mes'], ['trimestre', 'Por trimestre']]} onChange={periodo => set({ periodo })} />
     <div className="distrib-ratio-row">
       <Boton activo={!sel.length} onClick={() => setSel([])}>Todas</Boton>
       {tipos.map(t => <Boton key={t} activo={sel.includes(t)} onClick={() => setSel(sel.includes(t) ? sel.filter(x => x !== t) : [...sel, t])}>{t}</Boton>)}
@@ -140,5 +184,6 @@ export function Absorcion({ ctx }) {
     <button type="button" className="ctrl-opts-btn" disabled={!tipos.length} title="Una hoja por tipología, con la serie mensual" onClick={exportar}><Icono n="bajar" /> Exportar XLSX</button>
   </>} capas={SERIES_ABS.map(([k, label]) =>
     <Capa key={k} activo={ops.series[k]} onClick={() => set({ series: { ...ops.series, [k]: !ops.series[k] } })}>{label}</Capa>)}
-  visual={<Check valor={ops.grilla} onChange={grilla => set({ grilla })}>Cuadrícula</Check>} />;
+  visual={<Check valor={ops.grilla} onChange={grilla => set({ grilla })}>Cuadrícula</Check>} />
+  {frase && <p className="hint">{frase}</p>}</>;
 }

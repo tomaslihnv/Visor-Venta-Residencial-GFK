@@ -45,7 +45,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .consulta-error button { background: none; border: 0; color: inherit; font-size: 16px; line-height: 1; }
 .previa, .recurrentes { display: flex; flex-direction: column; gap: 14px; padding: 20px; overflow: auto; }
 .previa-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
-.previa-filtros > * { padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: #fff; }
+.previa-filtros > *, .rq-busca { padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: #fff; }
+.rq-busca { width: 240px; }
 .formulario { display: flex; flex-direction: column; gap: 12px; }
 .opciones-tipo { display: flex; gap: 14px; font-size: 13px; }
 .comuna-query-row.fin { justify-content: flex-end; }

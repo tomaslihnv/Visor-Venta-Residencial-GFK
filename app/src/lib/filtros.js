@@ -94,6 +94,7 @@ export function serializar(F) {
     multi: F.multi, ranges: F.ranges, supRanges: F.supRanges,
     slider: F.ranges, // el mismo dato, con el nombre que leen los visores Multifamily y Oficinas antiguos
     excludedProyectos: F.excluidos.length ? F.excluidos : null,
+    freshMin: F.freshMin ?? null, // "Actualizado desde"; los visores antiguos lo ignoran
   };
 }
 
@@ -115,6 +116,7 @@ export function cargar(F, data, defs, rows) {
   }
   for (const [t, r] of Object.entries(data.supRanges ?? {})) out.supRanges[t] = { min: r.min ?? null, max: r.max ?? null };
   if ('excludedProyectos' in data) out.excluidos = (data.excludedProyectos ?? []).map(String);
+  if ('freshMin' in data) out.freshMin = data.freshMin || null;
   return out;
 }
 
