@@ -81,12 +81,16 @@ export function arrastre(...grupos) {
   };
   return {
     id: 'arrastre',
-    beforeEvent(chart, { event: { x, y, native } }) {
+    beforeEvent(chart, { event: { x, y, native }, replay }) {
+      // update() reenvía el último evento: sin este corte, mover → update → mover… sin fin.
+      if (replay) return;
       const tipo = native?.type;
       if (tipo === 'mousedown') {
         activo = buscar(chart, x, y);
         if (activo) { native.preventDefault(); chart.canvas.style.cursor = 'grabbing'; return false; }
       } else if (activo && (tipo === 'mouseup' || tipo === 'mouseout')) {
+        // Chart.js no entrega cada mousemove: el soltar fija la posición final.
+        if (tipo === 'mouseup') { activo.g.mover(chart, activo.o, x, y); chart.update('none'); }
         activo = null; chart.canvas.style.cursor = '';
       } else if (tipo === 'mousemove') {
         if (activo) { activo.g.mover(chart, activo.o, x, y); chart.update('none'); return false; }
@@ -98,20 +102,15 @@ export function arrastre(...grupos) {
 
 /** Permite mover con el mouse las etiquetas de las líneas de referencia. */
 export const etiquetas = {
+  // Se pregunta al plugin dónde dibujó cada etiqueta, en vez de adivinarlo.
   tocar(chart, x, y) {
-    const { x: sx, y: sy } = chart.scales;
-    for (const a of Object.values(chart.config.options.plugins.annotation?.annotations ?? {})) {
-      const vertical = a.xMin != null && a.xMin === a.xMax;
-      // La etiqueta nace en el inicio de la línea: arriba si es vertical, a la izquierda si es horizontal.
-      const ax = vertical ? sx.getPixelForValue(a.xMin) : sx.left;
-      const ay = !vertical ? sy.getPixelForValue(a.yMin) : a.yMax != null ? sy.getPixelForValue(a.yMax) : sy.top;
-      const { label } = a, c = chart.ctx, fs = label.font.size;
-      c.save(); c.font = negrita(fs);
-      const w = c.measureText(label.content).width + 8;
-      c.restore();
-      const ox = label.xAdjust ?? 0, oy = label.yAdjust ?? 0;
-      const cx = ax + ox + (vertical ? 0 : w / 2), cy = ay + oy + (vertical ? fs : 0);
-      if (Math.abs(x - cx) < w / 2 + 6 && Math.abs(y - cy) < fs + 6) return { label, dx: ox - x, dy: oy - y };
+    const config = chart.config.options.plugins.annotation?.annotations ?? {};
+    for (const el of anotaciones.getAnnotations(chart).toReversed()) {
+      const label = config[el.options.id]?.label;
+      if (label && el.label?.options.display && el.label.inRange(x, y)) {
+        const ox = label.xAdjust ?? 0, oy = label.yAdjust ?? 0;
+        return { label, dx: ox - x, dy: oy - y };
+      }
     }
     return null;
   },
