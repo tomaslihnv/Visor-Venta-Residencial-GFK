@@ -59,6 +59,11 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .tirador { background: #fff; border: 2.5px solid #2563eb; border-radius: 50%; cursor: grab; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .tirador:hover, .tirador:focus-visible { background: #2563eb; }
 .tirador.medio { opacity: .55; border-width: 2px; background: #dbeafe; }
+.barrio-proyecto { background: #96323C; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.4); cursor: pointer; }
+.opciones-isocrona { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.opciones-isocrona input[type=number] { width: 64px; }
+.opciones-isocrona .hint { flex-basis: 100%; margin: 0; }
+.error-texto { color: #b91c1c; }
 .tirador.medio:hover, .tirador.medio:focus-visible { opacity: 1; background: #2563eb; }
 .tirador.centro { background: #2563eb; border-color: #fff; outline: 2px solid #2563eb; cursor: move; }
 .barra-dibujo { position: absolute; top: 12px; left: 60px; z-index: 1000; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: calc(100% - 72px); padding: 8px 10px; background: #fff; border-radius: 10px; box-shadow: 0 4px 16px rgba(15,23,42,.18); }

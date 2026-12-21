@@ -2,7 +2,7 @@
 
 ## Qué es este proyecto
 
-Aplicación web estática (HTML + JS modules + CSS) para visualizar datos de mercado inmobiliario. Carga archivos Excel y muestra mapas, gráficos y tablas comparativas. Sin servidor, sin build step, sin npm.
+Aplicación web estática para visualizar datos de mercado inmobiliario. Carga archivos Excel y muestra mapas, gráficos y tablas comparativas. Los visores antiguos de la raíz son HTML + JS modules sin build; la versión publicada (`app/`) se construye con Vite (`npm run build`) en el workflow `publicar.yml`.
 
 Los datos vienen de dos fuentes: **Inciti** y **GFK**. Cada visor tiene su propio parser.
 
@@ -36,7 +36,7 @@ js/
     main.js         ← Tabs, reset, exports, listeners
   renta/            ← Visor Renta Residencial (módulos propios, NO usa core/)
     data.js, filters.js, chart.js, map.js, comparativa.js, table.js, miProyecto.js, main.js, utils.js
-  js/               ← Visor Venta Residencial (módulos propios, NO usa core/)
+  (raíz de js/)     ← Visor Venta Residencial (módulos propios, NO usa core/)
     data.js, filters.js, chart.js, map.js, comparativa.js, table.js, miProyecto.js, main.js, utils.js
 ```
 
@@ -58,11 +58,13 @@ Reescritura con Vite. Los nueve visores ya están acá, pero los de la raíz sig
 - Íconos: solo `components/Icono.jsx`, nunca emojis. Agregar/quitar algo de un gráfico o mapa: `Capa` (`ui.jsx`), en la prop `capas` de `PanelGrafico`; `controles` es para qué se grafica.
 - `<select>` ya viene con estilo desde `app.css`; no darle uno propio.
 - El menú de mercados (`main.jsx`) llega a cada pantalla en la prop `menu`.
-- `components/dibujo.js` — editor de áreas único (consulta a Inciti y "Seleccionar zona").
+- `components/dibujo.js` — editor de áreas único (consulta a Inciti, "Seleccionar zona" y Barrio). Isócronas: `lib/isocrona.js` llama a `/isocrona` del proxy de Inciti, que guarda la key de OpenRouteService (secret `ORS_API_KEY` en el Worker, `ORS_API_KEY` en `.env` para `scripts/proxy.py`).
 - `lib/teclado.js` — todo el teclado: cada pantalla que se abre usa `useEscape`; atajos con `useAtajos` y se anotan en la ayuda (`?`) de `App.jsx`.
 - Reusa `shared/` (login, Firestore) y `styles/`. El formato de los filtros guardados es el mismo de los visores antiguos: no cambiarlo.
 
 ## Cómo crear un visor nuevo
+
+> Esto describe los visores antiguos de la raíz. Un visor nuevo se hace en React: ver "Versión React (`app/`)".
 
 ### Paso 1 — Definir el config.js
 
@@ -240,7 +242,7 @@ Si el visor es a nivel de edificio/proyecto (como Multifamily), `miProyecto.js` 
 
 ---
 
-## Dependencias externas (CDN, sin instalación)
+## Dependencias externas de los visores antiguos (CDN, sin instalación)
 
 | Librería | Versión | Uso |
 |---|---|---|

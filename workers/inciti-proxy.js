@@ -25,6 +25,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 const INCITI_ENDPOINT = 'https://api.inciti.com/api/get_insights_pro';
 const MAX_VERTICES    = 100;
+const PERFILES_ORS    = new Set(['foot-walking', 'driving-car', 'cycling-regular']);
 
 // Endpoint JWKS de Google para las claves públicas de Firebase Auth (formato
 // JWK directo, a diferencia del endpoint de certificados X.509 que también
@@ -94,6 +95,25 @@ export default {
       body = await request.json();
     } catch {
       return json({ error: 'JSON inválido' }, 400, cors);
+    }
+
+    // Isócronas (OpenRouteService): la key queda en el Worker, igual que la de Inciti.
+    if (new URL(request.url).pathname.endsWith('/isocrona')) {
+      const { perfil, minutos, lat, lng } = body;
+      if (!PERFILES_ORS.has(perfil)) return json({ error: `perfil inválido — valores aceptados: ${[...PERFILES_ORS].join(', ')}` }, 400, cors);
+      if (!(minutos >= 1 && minutos <= 60) || !Number.isFinite(lat) || !Number.isFinite(lng)) return json({ error: 'Se requieren minutos (1 a 60), lat y lng' }, 400, cors);
+      if (!env.ORS_API_KEY) return json({ error: 'Falta configurar ORS_API_KEY en el Worker.' }, 500, cors);
+      let r;
+      try {
+        r = await fetch(`https://api.openrouteservice.org/v2/isochrones/${perfil}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': env.ORS_API_KEY },
+          body: JSON.stringify({ locations: [[lng, lat]], range: [Math.round(minutos * 60)], range_type: 'time' }),
+        });
+      } catch (err) {
+        return json({ error: `Error al contactar OpenRouteService: ${err.message}` }, 502, cors);
+      }
+      return new Response(await r.text(), { status: r.status, headers: { ...cors, 'Content-Type': 'application/json' } });
     }
 
     // Validación — markets permitidos por los visores

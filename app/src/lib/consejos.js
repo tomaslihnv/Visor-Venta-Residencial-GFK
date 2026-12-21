@@ -2,6 +2,7 @@
 // Si cambias o renombras un botón, actualiza acá su consejo.
 const COMUNES = [
   ['Mapa', 'Usa "Seleccionar zona" para dibujar un área y quedarte solo con esos proyectos, o excluirlos.'],
+  ['Mapa', 'En Mostrar, "Zona consultada" dibuja el área que se pidió a Inciti; con Intensidad regulas su color.'],
   ['Mapa', 'Con "Color" pintas cada proyecto según su valor: rojo es más barato y azul más caro.'],
   ['Mapa', '¿Es para una presentación? Elige el mapa base "Gris con calles" o "Claro sin nombres": los pines resaltan mucho más.'],
   ['Mapa', 'Haz clic en un proyecto de la lista de la derecha para centrar el mapa en él.'],
@@ -35,7 +36,7 @@ const POR_VISOR = {
   venta: [...PROYECTO,
     ['Resumen', 'En "Vel. Venta hasta" eliges hasta qué % vendido del stock se mide la velocidad de venta.'],
     ['Actualización', 'Con "Mostrar desde" dejas fuera los proyectos cuyos datos no se actualizan hace tiempo.'],
-    ['Absorción', 'Compara mes a mes la oferta, las ventas y el precio. Puedes elegir una o varias tipologías.'],
+    ['Absorción', 'Compara mes a mes la oferta, las ventas, el % de absorción (ventas del mes / oferta) y el precio. En Mostrar eliges qué barras y líneas ver; en Visual puedes quitar la cuadrícula.'],
   ],
   multifamily: [...PROYECTO,
     ['Histórico', 'Elige un proyecto, un programa y un período para ver cómo cambiaron el arriendo y la vacancia.'],
@@ -53,7 +54,9 @@ const BARRIO = [
   ['Categorías', 'Desmarca las que no te sirven: salen del mapa y también del resumen.'],
   ['Categorías', 'Marca "Nombres" para rotular cada punto en el mapa. Conviene hacerlo en pocas categorías a la vez.'],
   ['Categorías', 'Con la barra de opacidad puedes atenuar una categoría sin ocultarla.'],
-  ['Zona', 'Elige la herramienta con una tecla: P polígono, R rectángulo, C radio.'],
+  ['Zona', 'Elige la herramienta con una tecla: P polígono, R rectángulo, C radio, I isócrona.'],
+  ['Isócrona', 'La isócrona marca hasta dónde se llega a pie, en auto o en bicicleta en los minutos que elijas.'],
+  ['Barrio', 'Los proyectos que cargaste en otros visores aparecen en Barrio: haz clic en uno para armar la zona desde ahí.'],
   ['Zona', 'Con "Ajustar zona" mueves los puntos del área y vuelves a consultar, sin dibujarla de nuevo.'],
   ['Resumen', 'Quita "Resumen en el mapa" si quieres capturar solo los puntos.'],
 ];

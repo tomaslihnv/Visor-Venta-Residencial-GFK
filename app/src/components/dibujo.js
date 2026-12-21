@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { calcAreaKm2 } from '../../../js/api.js';
 import { circulo, seCruza } from '../lib/geo.js';
+import { isocrona } from '../lib/isocrona.js';
 import { dec } from '../lib/util.js';
 import { useAtajos, useDeshacer, useEscape } from '../lib/teclado.js';
 
@@ -11,14 +12,15 @@ const CERCA = 14; // px para cerrar haciendo clic sobre el primer punto
 const AZUL = '#2563eb';
 const limpio = ({ lat, lng }) => ({ lat, lng });
 const rectangulo = (a, b) => [a, { lat: a.lat, lng: b.lng }, b, { lat: b.lat, lng: a.lng }].map(limpio);
-const VACIO = { modo: null, trazando: false, vertices: 0, forma: null, puedeDeshacer: false };
+const VACIO = { modo: null, trazando: false, calculando: false, error: null, vertices: 0, forma: null, puedeDeshacer: false };
 
 /**
  * Herramientas: 'poligono' (clic a clic), 'rectangulo' y 'radio' (arrastrar, o
- * clic-mover-clic). Terminada la forma, sus puntos se arrastran para ajustarla.
- * forma = { tipo, pts, centro?, km? }; todo cambio se puede deshacer.
+ * clic-mover-clic) e 'isocrona' (clic en el punto de partida; la calcula `pedirIso`).
+ * Terminada la forma, sus puntos se arrastran para ajustarla.
+ * forma = { tipo, pts, centro?, km?, perfil?, minutos? }; todo cambio se puede deshacer.
  */
-export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: formaInicial = null }) {
+export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: formaInicial = null, pedirIso }) {
   const cont = map.getContainer(), capa = L.layerGroup().addTo(map), tiradores = L.layerGroup().addTo(map);
   const area = L.polygon([], { color: AZUL, weight: 2.5, fillOpacity: 0.12, interactive: false }).addTo(capa);
   const trazoLinea = L.polyline([], { color: AZUL, weight: 2.5, interactive: false }).addTo(capa);
@@ -28,6 +30,7 @@ export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: fo
   const zoomDobleClic = map.doubleClickZoom.enabled();
 
   let modo = null, forma = formaInicial, trazo = [], ancla = null, presionado = null, historial = [];
+  let calculando = false, error = null, turnoIso = 0, vivo = true;
 
   const px = ll => map.latLngToContainerPoint(ll);
   const cerca = (a, b, d) => px(a).distanceTo(px(b)) < d;
@@ -37,7 +40,7 @@ export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: fo
 
   function avisar() {
     onCambio({
-      modo, trazando: trazo.length > 0 || !!ancla, vertices: trazo.length, puedeDeshacer: trazo.length > 0 || historial.length > 0,
+      modo, trazando: trazo.length > 0 || !!ancla || calculando, calculando, error, vertices: trazo.length, puedeDeshacer: trazo.length > 0 || historial.length > 0,
       forma: forma && { ...forma, km2: calcAreaKm2(forma.pts), cruzada: seCruza(forma.pts) },
     });
   }
@@ -54,6 +57,11 @@ export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: fo
   function ponerTiradores(enfocar = -1) {
     tiradores.clearLayers();
     const { tipo, pts } = forma;
+    if (tipo === 'isocrona') { // el borde lo da el recorrido: solo se mueve el punto de partida
+      const m = L.marker(forma.centro, { draggable: true, icon: L.divIcon({ className: 'tirador centro', iconSize: [14, 14] }), title: 'Punto de partida: arrastra para recalcular', zIndexOffset: 2000 }).addTo(tiradores);
+      m.on('dragend', () => calcularIso(limpio(m.getLatLng())));
+      return;
+    }
     const tirador = (ll, clase, titulo, { alEmpezar, alMover, alQuitar }) => {
       const m = L.marker(ll, { draggable: true, icon: L.divIcon({ className: `tirador ${clase}`, iconSize: [14, 14] }), title: titulo, zIndexOffset: 2000 }).addTo(tiradores);
       m.on('dragstart', () => { guardar(); alEmpezar?.(); });
@@ -130,6 +138,7 @@ export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: fo
   }
   function cerrar() { if (trazo.length >= 3) terminar({ tipo: 'poligono', pts: trazo }); }
   function cancelarTrazo() {
+    if (calculando) { turnoIso++; calculando = false; avisar(); }
     if (!trazo.length && !ancla) return;
     trazo = []; ancla = presionado = null;
     forma = historial.pop() ?? null; // vuelve la forma que había antes de empezar
@@ -142,7 +151,34 @@ export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: fo
   }
   function poner(f) { trazo = []; ancla = null; guardar(); terminar(f); }
 
+  async function calcularIso(centro) {
+    const n = ++turnoIso;
+    calculando = true; error = null; ayuda.remove(); avisar();
+    try {
+      const f = await pedirIso(centro);
+      if (vivo && n === turnoIso) poner(f);
+    } catch (err) {
+      if (vivo && n === turnoIso) { error = err.message; pintar(); }
+    } finally {
+      if (vivo && n === turnoIso) { calculando = false; avisar(); }
+    }
+  }
+
+  /** La herramienta activa (o la de la forma actual) aplicada desde un punto: un proyecto, por ejemplo. */
+  function desde(c) {
+    c = limpio(c);
+    const t = modo ?? forma?.tipo;
+    if (t === 'isocrona') return calcularIso(c);
+    if (t === 'rectangulo') {
+      const [a, , b] = forma?.tipo === 'rectangulo' ? forma.pts : [];
+      const dLat = a ? Math.abs(b.lat - a.lat) / 2 : 0.5 / 111.2, dLng = a ? Math.abs(b.lng - a.lng) / 2 : 0.5 / (111.2 * Math.cos(c.lat * Math.PI / 180));
+      return poner({ tipo: 'rectangulo', pts: rectangulo({ lat: c.lat - dLat, lng: c.lng - dLng }, { lat: c.lat + dLat, lng: c.lng + dLng }) });
+    }
+    poner(conRadio(c, forma?.tipo === 'radio' ? forma.km : 1));
+  }
+
   function textoAyuda(ll, previa) {
+    if (modo === 'isocrona') return 'Clic en el punto de partida';
     if (modo === 'radio') return previa ? `${dec(previa.km, 2)} km` : 'Arrastra desde el centro hacia afuera';
     if (modo === 'rectangulo') return previa ? `${dec(calcAreaKm2(previa.pts), 1)} km²` : 'Arrastra de una esquina a la otra';
     if (!trazo.length) return 'Clic para marcar el primer punto';
@@ -152,6 +188,7 @@ export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: fo
 
   const eventos = {
     click(e) {
+      if (modo === 'isocrona') return calcularIso(limpio(e.latlng));
       if (modo !== 'poligono') return;
       if (trazo.length >= 3 && cerca(trazo[0], e.latlng, CERCA)) return cerrar();
       if (trazo.length && cerca(trazo.at(-1), e.latlng, 4)) return; // segundo clic de un doble clic
@@ -186,33 +223,40 @@ export function crearEditor(map, { onCambio, modo: modoInicial = null, forma: fo
   usar(modoInicial);
 
   return {
-    usar, cerrar, cancelarTrazo, deshacer,
+    usar, cerrar, cancelarTrazo, deshacer, desde,
     limpiar() { if (forma) { guardar(); terminar(null); } },
     radio: (centro, km) => poner(conRadio(centro, km)),
     destruir() {
-      onCambio = () => {};
+      onCambio = () => {}; vivo = false;
       trazo = []; forma = ancla = null; // el mapa puede estar ya eliminado: no volver a ponerle tiradores
       usar(null); map.off(eventos); capa.remove(); tiradores.remove();
     },
   };
 }
 
-/** Editor atado a un mapa (ref) mientras `activo`. Devuelve [ref del editor, estado]. */
-export function useEditor(mapa, activo, inicial) {
-  const editor = useRef(null), [estado, setEstado] = useState(VACIO);
+/** Editor atado a un mapa (ref) mientras `activo`. iso = { perfil, minutos } de las isócronas. Devuelve [ref del editor, estado]. */
+export function useEditor(mapa, activo, inicial, iso = ISO_INICIAL) {
+  const editor = useRef(null), [estado, setEstado] = useState(VACIO), isoActual = useRef(iso);
+  isoActual.current = iso;
   useEffect(() => {
     if (!activo) return;
-    editor.current = crearEditor(mapa.current, { onCambio: setEstado, ...inicial });
+    editor.current = crearEditor(mapa.current, { onCambio: setEstado, pedirIso: c => isocrona(c, isoActual.current), ...inicial });
     return () => { editor.current.destruir(); editor.current = null; setEstado(VACIO); };
   }, [activo]);
+  // Cambiar el modo o los minutos recalcula la isócrona que ya está dibujada.
+  const forma = estado.forma;
+  useEffect(() => {
+    if (!estado.modo && forma?.tipo === 'isocrona' && (forma.perfil !== iso.perfil || forma.minutos !== iso.minutos)) editor.current?.desde(forma.centro);
+  }, [iso.perfil, iso.minutos]);
   useEscape(() => editor.current.cancelarTrazo(), activo && estado.trazando);
   useDeshacer(() => editor.current.deshacer(), activo);
   useAtajos({
-    p: () => editor.current.usar('poligono'), r: () => editor.current.usar('rectangulo'), c: () => editor.current.usar('radio'),
+    p: () => editor.current.usar('poligono'), r: () => editor.current.usar('rectangulo'), c: () => editor.current.usar('radio'), i: () => editor.current.usar('isocrona'),
     Backspace: () => editor.current.deshacer(),
   }, activo);
   useAtajos({ Enter: () => editor.current.cerrar() }, activo && estado.trazando);
   return [editor, estado];
 }
 
-export const HERRAMIENTAS = [['poligono', 'Polígono', 'P'], ['rectangulo', 'Rectángulo', 'R'], ['radio', 'Radio', 'C']];
+export const HERRAMIENTAS = [['poligono', 'Polígono', 'P'], ['rectangulo', 'Rectángulo', 'R'], ['radio', 'Radio', 'C'], ['isocrona', 'Isócrona', 'I']];
+export const ISO_INICIAL = { perfil: 'foot-walking', minutos: 15 };
