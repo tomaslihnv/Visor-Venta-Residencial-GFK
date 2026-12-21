@@ -1,6 +1,6 @@
 // Pestañas que necesitan la serie mensual de la API de Inciti (hoy, solo Venta).
 import { useMemo, useState } from 'react';
-import { alfa, negrita } from '../charts/comun.js';
+import { alfa, fuente, negrita } from '../charts/comun.js';
 import { FRESH_COL } from '../lib/filtros.js';
 import { descargarExcel } from '../lib/excel.js';
 import { monthKeyToQuarter, ordenTipologia, plural, quarterSortKey } from '../lib/util.js';
@@ -74,7 +74,7 @@ const pct1 = v => `${v.toLocaleString('es-CL', { minimumFractionDigits: 1, maxim
 const nombreTrimestre = q => `${q.slice(6)}T ${q.slice(2, 4)}`;
 
 // Rotula cada punto del % de absorción y enmarca el último, como en los informes.
-const rotulosPct = { id: 'rotulosPct', afterDatasetsDraw(chart) {
+const rotulosPct = { id: 'rotulosPct', afterDatasetsDraw(chart, _, { fs = 12 }) {
   const i = chart.data.datasets.findIndex(d => d.yAxisID === 'y3');
   if (i < 0 || !chart.isDatasetVisible(i)) return;
   const c = chart.ctx, d = chart.data.datasets[i], pts = chart.getDatasetMeta(i).data;
@@ -82,12 +82,12 @@ const rotulosPct = { id: 'rotulosPct', afterDatasetsDraw(chart) {
   c.save(); c.textAlign = 'center'; c.textBaseline = 'bottom';
   pts.forEach((p, j) => {
     const v = d.data[j]; if (v == null) return;
-    const t = pct1(v), y = p.y - 8;
-    c.font = j === ultimo ? negrita(12) : '11px sans-serif';
+    const t = pct1(v), y = p.y - 8, alto = fs + 7;
+    c.font = j === ultimo ? negrita(fs) : `${fs - 1}px system-ui, sans-serif`;
     if (j === ultimo) {
       const w = c.measureText(t).width + 10;
-      c.fillStyle = '#fff'; c.fillRect(p.x - w / 2, y - 17, w, 19);
-      c.strokeStyle = d.borderColor; c.lineWidth = 2; c.strokeRect(p.x - w / 2, y - 17, w, 19);
+      c.fillStyle = '#fff'; c.fillRect(p.x - w / 2, y - alto + 2, w, alto);
+      c.strokeStyle = d.borderColor; c.lineWidth = 2; c.strokeRect(p.x - w / 2, y - alto + 2, w, alto);
       c.fillStyle = d.borderColor;
     } else c.fillStyle = '#475569';
     c.fillText(t, p.x, y);
@@ -101,7 +101,7 @@ const SERIES_ABS = [
 ];
 
 export function Absorcion({ ctx }) {
-  const [ops, set] = useOpciones('absorcion', { prop: 'auto', periodo: 'mes', desde: '', hasta: '', grilla: true, series: { disp: true, ventas: true, pct: true, precio: true } });
+  const [ops, set] = useOpciones('absorcion', { prop: 'auto', fs: 12, periodo: 'mes', desde: '', hasta: '', grilla: true, series: { disp: true, ventas: true, pct: true, precio: true } });
   const [sel, setSel] = useState([]);
   const { entidades, filas } = ctx;
   const serie = useMemo(() => serieMensual(entidades, filas), [entidades, filas]);
@@ -134,8 +134,8 @@ export function Absorcion({ ctx }) {
     const titulos = { y: 'Unidades disponibles', y1: 'Ventas netas', y3: '% Absorción mensual', y2: 'Precio promedio (UF)' };
     const ids = Object.keys(titulos).filter(id => datasets.some(d => d.yAxisID === id));
     const scales = Object.fromEntries(ids.map((id, i) => [id, {
-      type: 'linear', position: i ? 'right' : 'left', beginAtZero: id !== 'y2', title: { display: true, text: titulos[id] },
-      ticks: id === 'y3' ? { callback: pct1 } : { precision: 0 }, grace: id === 'y3' ? '25%' : 0,
+      type: 'linear', position: i ? 'right' : 'left', beginAtZero: id !== 'y2', title: { display: true, text: titulos[id], ...fuente(ops.fs) },
+      ticks: { ...(id === 'y3' ? { callback: pct1 } : { precision: 0 }), ...fuente(ops.fs) }, grace: id === 'y3' ? '25%' : 0,
       grid: { display: ops.grilla, drawOnChartArea: !i },
     }]));
     return {
@@ -145,14 +145,14 @@ export function Absorcion({ ctx }) {
       options: {
         layout: { padding: { top: 20 } },
         interaction: { mode: 'index', intersect: false },
-        plugins: { tooltip: { callbacks: { label: i => ` ${i.dataset.label}: ${i.raw == null ? '—' : i.raw.toLocaleString('es-CL')}${i.dataset.yAxisID === 'y3' && i.raw != null ? '%' : ''}` } } },
+        plugins: { legend: { labels: fuente(ops.fs) }, rotulosPct: { fs: ops.fs }, tooltip: { callbacks: { label: i => ` ${i.dataset.label}: ${i.raw == null ? '—' : i.raw.toLocaleString('es-CL')}${i.dataset.yAxisID === 'y3' && i.raw != null ? '%' : ''}` } } },
         scales: {
-          x: { title: { display: true, text: ops.periodo === 'trimestre' ? 'Trimestre' : 'Mes' }, ticks: { maxRotation: 45, autoSkip: false }, grid: { display: ops.grilla } },
+          x: { title: { display: true, text: ops.periodo === 'trimestre' ? 'Trimestre' : 'Mes', ...fuente(ops.fs) }, ticks: { maxRotation: 45, autoSkip: false, ...fuente(ops.fs) }, grid: { display: ops.grilla } },
           ...scales,
         },
       },
     };
-  }, [serie, tipos, sel, ops.periodo, ops.desde, ops.hasta, ops.grilla, ops.series]);
+  }, [serie, tipos, sel, ops.fs, ops.periodo, ops.desde, ops.hasta, ops.grilla, ops.series]);
 
   // La frase de los informes, sobre los meses y tipologías que se ven.
   const frase = useMemo(() => {
