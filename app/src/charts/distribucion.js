@@ -4,7 +4,7 @@ import { EVENTOS, NARANJO, ROJO, alfa, arrastre, caja, etiquetas, fuente, linea,
 
 /**
  * Modos: 'acum' percentil → valor, 'cdf' lo mismo con los ejes cambiados (valor → % acumulado), 'logn' e 'hist'.
- * ops: { metrica, modo, fs, prop, color, relleno, grilla, bins, normal,
+ * ops: { metrica, modo, fs, prop, color, relleno, grilla, bins, normal, kde,
  *        verMp, marcas: [{tipo:'pct'|'valor', v, color}], xMin, xMax, yMin, yMax }
  * Venta cuenta unidades (pondera por Disponibles); Renta muestra % de publicaciones + curva de densidad.
  */
@@ -84,10 +84,13 @@ export function graficoDistribucion({ filas, columns, cols, visor, mp, mpTipos }
       const borde = 1.5 * Math.max(mediaSigma(vals).sigma, bw);
       const ejeMin = xMin ?? (pct ? Math.max(0, lo - borde) : lo >= 0 ? 0 : lo - bw / 2);
       const ejeMax = xMax ?? (pct ? hi + borde : hi + bw / 2);
-      if (pct) {
-        const densidad = kde(vals, bw);
+      // KDE en la misma escala que las barras: % de datos o unidades (ponderada por disponibles).
+      if (ops.kde) {
+        const densidad = pct ? kde(vals, bw) : kde(pares.flatMap(([v, w]) => Array(w).fill(v)), bw).map(p => ({ x: p.x, y: p.y * total / 100 }));
         altura = v => interpolar(densidad, v);
-        datasets.push(curva('Densidad', densidad, { order: 2, tension: 0.4 }));
+        datasets.push(curva('Densidad (KDE)', densidad, { order: 2, tension: 0.4 }));
+      }
+      if (pct) {
         if (normal) datasets.push({ ...lineaNormal(curvaNormal(normal, bw, ejeMin, ejeMax)), order: 1 });
         plugins.push({
           id: 'conteos',
@@ -102,7 +105,7 @@ export function graficoDistribucion({ filas, columns, cols, visor, mp, mpTipos }
       }
       tooltip = {
         title: ([i]) => !i ? '' : i.dataset.type === 'bar' ? `${adaptativo(i.raw.x - bw / 2)} – ${texto(i.raw.x + bw / 2)}` : texto(i.raw.x),
-        label: i => !pct ? ` ${i.raw.n} unidades` : ` ${i.dataset.label}: ${i.raw.y.toFixed(2)}%${i.raw.n != null ? ` (${i.raw.n})` : ''}`,
+        label: i => !pct ? (i.dataset.type === 'bar' ? ` ${i.raw.n} unidades` : ` Densidad: ${i.raw.y.toFixed(1)} unidades`) : ` ${i.dataset.label}: ${i.raw.y.toFixed(2)}%${i.raw.n != null ? ` (${i.raw.n})` : ''}`,
       };
       const decimales = bw < 1 ? 2 : bw < 10 ? 1 : 0;
       scales = {
@@ -139,7 +142,7 @@ export function graficoDistribucion({ filas, columns, cols, visor, mp, mpTipos }
       parsing: false, events: EVENTOS,
       layout: { padding: { top: Math.max(24, fs * 2), right: Math.max(24, fs * 3), bottom: 12, left: Math.max(24, fs * 3) } },
       plugins: {
-        legend: { display: type === 'line' || cfg.enPorcentaje, position: 'top', labels: fuente(fs) },
+        legend: { display: type === 'line' || cfg.enPorcentaje || ops.kde, position: 'top', labels: fuente(fs) },
         tooltip: { mode: 'nearest', intersect: false, axis: 'x', callbacks: tooltip },
         annotation: { annotations },
       },

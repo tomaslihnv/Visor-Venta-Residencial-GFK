@@ -149,7 +149,7 @@ export function Distribucion({ ctx }) {
   const cfg = ctx.visor.distribucion, metricas = disponibles(cfg.metricas, ctx.columns);
   const [ops, set] = useOpciones('distribucion', {
     metrica: cfg.metricas[0].id, modo: cfg.modos[0][0], fs: 11, prop: 'auto', color: '#3b82f6', relleno: true, grilla: true, bins: 0,
-    normal: false, verMp: true, marcas: [], xMin: '', xMax: '', yMin: '', yMax: '',
+    normal: false, kde: true, verMp: true, marcas: [], xMin: '', xMax: '', yMin: '', yMax: '',
   });
   const config = useMemo(() => graficoDistribucion(ctx, ops), [ctx, ops]);
   const unidad = cfg.metricas.find(m => m.id === ops.metrica).unidad;
@@ -164,6 +164,7 @@ export function Distribucion({ ctx }) {
       </>}
       capas={<>
         <Capa activo={ops.verMp} onClick={() => set({ verMp: !ops.verMp })}>Mi Proyecto</Capa>
+        {ops.modo === 'hist' && <Capa activo={ops.kde} title="Curva de densidad (KDE) sobre las barras" onClick={() => set({ kde: !ops.kde })}>Curva KDE</Capa>}
         {ops.modo !== 'logn' && !(ops.modo === 'hist' && !cfg.enPorcentaje) && <Capa activo={ops.normal} title="Comparar con una distribución normal" onClick={() => set({ normal: !ops.normal })}>Dist. normal</Capa>}
         <AgregarMarca label="Marcar percentil" placeholder="ej: 50" min={1} max={99} conColor onAgregar={agregar('pct')} />
         <AgregarMarca label={`Marcar valor (${unidad})`} placeholder="valor" conColor onAgregar={agregar('valor')} />
