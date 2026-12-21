@@ -14,7 +14,7 @@ const COMUNES = [
   ['Filtros', 'En los rangos, el número gris es el límite real de tus datos. Deja el campo vacío para no limitar.'],
   ['Filtros', '"Exportar filtros" los guarda en un archivo. Para volver a usarlos, arrástralo sobre el panel Filtros.'],
   ['Dispersión', 'Escribe un valor en "Marcar" y agrégala con + para destacarla en el gráfico.'],
-  ['Distribución', 'Marca un percentil para ver qué valor le corresponde. El 50 es la mediana.'],
+  ['Distribución', 'Marca un percentil para ver qué valor le corresponde. El 50 es la mediana. Las etiquetas se arrastran con el mouse, y en Histograma puedes sumar la curva KDE.'],
   ['Gráficos', '"Copiar imagen" muestra cómo va a quedar: elige ahí la proporción, el tamaño del texto y el fondo.'],
   ['Gráficos', 'En "Mostrar" agregas o quitas elementos: los que tienen + no están en el gráfico, los que tienen visto bueno sí.'],
   ['Mapa', 'Para presentar, usa el botón de pantalla completa y quita la "Lista": queda solo el mapa.'],
