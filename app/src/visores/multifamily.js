@@ -1,4 +1,5 @@
 import { flattenEntities, queryArea } from '../../../js/multifamily/api.js';
+import { extractDormitorios } from '../../../js/renta/utils.js';
 import alias from '../../../data/multifamily/estrellas/aliases.json';
 import estrellas from '../../../data/multifamily/estrellas/metrics.json';
 import { dec, entero, findCol, norm, num, promedio } from '../lib/util.js';
@@ -67,12 +68,13 @@ export default {
   // Igual que el visor antiguo: un 0 no entra en los promedios.
   // OJO: también deja fuera a los edificios con 0% de vacancia.
   num: v => { const n = num(v); return n > 0 ? n : NaN; },
-  tipoDe: v => String(v ?? '').trim(),
+  // Se compara por dormitorios: 2D1B y 2D2B son "2D"; estudio y loft, "S". El filtro sigue siendo por programa.
+  tipoDe: v => /^(ESTUDIO|LOFT|S)$/i.test(String(v ?? '').trim()) ? 'S' : extractDormitorios(v) ?? String(v ?? '').trim(),
   claveTipo: 'programa',
   ufm2Proyecto: 'arriendoUfM2Mes',
   miProyecto: {
     id: 'visor_mp_mf_selected_id_v1', local: 'visor_mp_mf_local_v1', vacancia: true,
-    nombreTipo: t => t.dormitorios === 'Estudio' ? 'ESTUDIO' : t.dormitorios ? `${t.dormitorios}D${t.banos ?? '1'}B` : '',
+    nombreTipo: t => t.dormitorios === 'Estudio' ? 'S' : t.dormitorios ? `${t.dormitorios}D` : '',
     incluir: ['inComp', 'inMapa', 'inDistrib', 'inSvp', 'inCruz', 'inProy'],
   },
 
