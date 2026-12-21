@@ -39,6 +39,10 @@ const sesion = {}; // por visor
 const recurrentes = {}; // por mercado: cada una deja una suscripción a Firestore abierta
 const ubicadas = {}; // dirección → coordenadas (null si no existe)
 
+/** Proyectos con ubicación de los visores ya cargados en esta pestaña: Barrio los usa como punto de partida. */
+export const proyectosCargados = () => Object.values(sesion).flatMap(({ datos, mercado }) =>
+  datos?.raw?.length ? puntosMapa(datos.raw, datos.cols, ubicadas).map(({ nombre, lat, lng }) => ({ nombre, lat, lng, mercado })) : []);
+
 /** Prepara una carga: tipos de columna, rol de cada columna y filtros disponibles. */
 function preparar(visor, filas, fuente, entidades, umbral) {
   visor.recalcular(filas, { fuente, umbral }); // antes de detectar tipos: llena Vel. Venta
@@ -80,7 +84,7 @@ export function App({ visor, menu }) {
   const [ayuda, setAyuda] = useState(false), [leyendo, setLeyendo] = useState(null); // nombre del Excel que se está leyendo
   const miProyecto = useMiProyecto(visor), { mp } = miProyecto;
   const RQ = useMemo(() => visor.api ? recurrentes[visor.mercado] ??= initRecurringQueries(visor.mercado) : null, [visor]);
-  useEffect(() => { sesion[visor.id] = { fuente, nombre, datos, F, historial, search, tab }; });
+  useEffect(() => { sesion[visor.id] = { fuente, nombre, datos, F, historial, search, tab, mercado: visor.titulo.replace('Visor ', '') }; });
   useEffect(paintUserChip, []);
   const geo = useCoordenadas(datos);
   const buscar = useDeferredValue(search);
@@ -94,16 +98,16 @@ export function App({ visor, menu }) {
   const ctx = useMemo(() => {
     const puntos = puntosMapa(filas, cols, geo.coords);
     return {
-      visor, raw, filas, columns, cols, entidades, mp, puntos,
+      visor, raw, filas, columns, cols, entidades, mp, puntos, area: datos.area,
       mpTipos: tiposVisibles(mp, F, filas, cols, visor),
       orden: new Map(puntos.map((p, i) => [p.nombre, i + 1])),
       resumen: resumenFiltros(F, defs),
     };
   }, [visor, raw, filas, columns, cols, entidades, defs, mp, F, geo.coords]);
 
-  function recibir(filasNuevas, { fuente, entidades = [], nombre }) {
+  function recibir(filasNuevas, { fuente, entidades = [], nombre, area = null }) {
     if (!filasNuevas.length) throw new Error('El archivo no tiene filas con datos utilizables (revisa la fuente elegida).');
-    const d = preparar(visor, filasNuevas, fuente, entidades, umbral);
+    const d = { ...preparar(visor, filasNuevas, fuente, entidades, umbral), area }; // area: la zona consultada a Inciti
     setDatos(d); setFiltros(filtrosVacios(d.defs)); setHistorial([]); setSearch(''); setNombre(nombre); setConsulta(null); setError(null);
   }
   async function cargarArchivo(file) {
@@ -174,7 +178,7 @@ export function App({ visor, menu }) {
         <section id="contenido" tabIndex={-1} className={`content${consulta ? ' sin-margen' : ''}`}>
           {error && <div className="consulta-error" role="alert">{error}<button type="button" aria-label="Cerrar" onClick={() => setError(null)}><Icono n="cerrar" /></button></div>}
           {consulta && <Consultas key={intento} visor={visor} mp={mp} pantalla={consulta} setPantalla={setConsulta} RQ={RQ} onCerrar={() => setConsulta(null)}
-            onDatos={(f, sel) => recibir(f, { fuente: 'inciti', entidades: sel, nombre: `Inciti · ${sel.length} proyectos (${f.length} registros)` })} />}
+            onDatos={(f, sel, area) => recibir(f, { fuente: 'inciti', entidades: sel, area, nombre: `Inciti · ${sel.length} proyectos (${f.length} registros)` })} />}
           {!consulta && !raw.length && <div className={`dropzone${encima ? ' dragover' : ''}`} {...soltar}><div className="dropzone-inner">
             <h2>Arrastra tu Excel aquí</h2>
             <p>o usa <strong>Cargar Excel</strong>{visor.api && ', o consulta directo a Inciti desde la barra de arriba'}. {visor.fuentes.length > 1 ? 'Elige antes la fuente: ' : 'Fuente: '}{visor.fuentes.map(([id, t, d], i) => <span key={id}>{i > 0 && ' o '}<strong>{t}</strong> ({d})</span>)}.</p>

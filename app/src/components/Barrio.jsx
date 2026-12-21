@@ -1,8 +1,9 @@
 // Análisis de Barrio: se dibuja una zona y se ven sus puntos de interés (POIs) por categoría.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { fetchPois } from '../../../js/barrio/api.js';
 import { paintUserChip } from '../../../shared/auth.js';
+import { proyectosCargados } from '../App.jsx';
 import { useEscape } from '../lib/teclado.js';
 import { esc, plural } from '../lib/util.js';
 import { useMapa } from './Area.jsx';
@@ -10,7 +11,8 @@ import { SelectorBase, useBase } from './bases.jsx';
 import { CargandoConsulta } from './Cargando.jsx';
 import { HERRAMIENTAS, useEditor } from './dibujo.js';
 import { Icono } from './Icono.jsx';
-import { Check, VisorId } from './ui.jsx';
+import { OpcionesIsocrona, useIsocrona } from './Isocrona.jsx';
+import { Check, Selector, VisorId } from './ui.jsx';
 
 const GRUPOS = {
   park: ['Parques', '#22c55e'], school: ['Colegios', '#f59e0b'], university: ['Universidad', '#0891b2'], supermarket: ['Supermercados', '#8b5cf6'],
@@ -32,12 +34,15 @@ export function Barrio({ visor, menu }) {
   const [editando, setEditando] = useState(!zona);
   const [paso, setPaso] = useState(null), [error, setError] = useState(null);
   const mapa = useMapa(div, { ajustar: zona?.pts, zoom: 13, base });
-  const [editor, { modo, trazando, vertices, forma, puedeDeshacer }] = useEditor(mapa, editando, { modo: zona ? null : 'poligono', forma: zona });
+  const [iso, setIso] = useIsocrona();
+  const [editor, dib] = useEditor(mapa, editando, { modo: zona ? null : 'poligono', forma: zona }, iso);
+  const { modo, trazando, vertices, forma, puedeDeshacer } = dib;
+  const proyectos = useMemo(proyectosCargados, []), [verProy, setVerProy] = useState(sesion.verProy ?? true);
   const listo = forma && !trazando && !forma.cruzada;
   const op = g => ops[g] ?? INICIAL, cambiar = (g, patch) => setOps({ ...ops, [g]: { ...op(g), ...patch } });
   const grupos = poi ? categorias(poi) : [], mayor = Math.max(...grupos.map(g => g[3]));
 
-  useEffect(() => { sesion = { zona, poi, ops, cuadro }; });
+  useEffect(() => { sesion = { zona, poi, ops, cuadro, verProy }; });
   useEffect(paintUserChip, []);
   useEffect(() => () => { turno.current++; }, []);
   const cancelar = () => { turno.current++; setPaso(null); };
@@ -61,6 +66,22 @@ export function Barrio({ visor, menu }) {
     }
     return () => capa.remove();
   }, [poi, ops]);
+
+  // Proyectos de los otros visores: clic en uno arma la herramienta elegida desde ahí.
+  useEffect(() => {
+    if (!verProy || !proyectos.length) return;
+    const capa = L.layerGroup().addTo(mapa.current);
+    for (const p of proyectos) L.marker(p, { icon: L.divIcon({ className: 'barrio-proyecto', iconSize: [14, 14] }), title: `${p.nombre} · ${p.mercado}`, keyboard: false })
+      .bindTooltip(`<b>${esc(p.nombre)}</b><br>${esc(p.mercado)}${editando ? '<br>Clic: zona desde aquí' : ''}`, { direction: 'top', offset: [0, -8] })
+      .on('click', () => editando && editor.current.desde(p)).addTo(capa);
+    return () => capa.remove();
+  }, [proyectos, verProy, editando]);
+  const desdeProyecto = i => {
+    const p = proyectos[i];
+    if (!p) return;
+    mapa.current.flyTo(p, 14, { duration: 0.6 });
+    if (editando) editor.current.desde(p); else { setEditando(true); setTimeout(() => editor.current?.desde(p)); } // el editor se crea al activarse
+  };
 
   async function consultar() {
     const n = ++turno.current, f = forma;
@@ -89,9 +110,10 @@ export function Barrio({ visor, menu }) {
             {editando ? <>
               <div className="grupo" role="group" aria-label="Herramientas de dibujo">{HERRAMIENTAS.map(([id, t, k]) =>
                 <button key={id} type="button" className="area-btn" aria-pressed={modo === id} title={`Tecla ${k}`} onClick={() => editor.current.usar(modo === id ? null : id)}><Icono n={id} /> {t}</button>)}</div>
+              <OpcionesIsocrona iso={iso} setIso={setIso} dib={dib} />
               <p className="hint" aria-live="polite">{forma?.cruzada ? 'Los bordes se cruzan: ajusta los puntos.' : listo ? 'Zona lista. Arrastra los puntos para ajustarla.'
                 : trazando && modo === 'poligono' ? `${plural(vertices, 'punto')} · ${vertices < 3 ? 'mínimo 3' : 'clic en el primero o Enter para cerrar'}`
-                  : modo === 'poligono' ? 'Marca los puntos de la zona haciendo clic en el mapa.' : modo ? 'Arrastra sobre el mapa para dibujar.' : 'Elige una herramienta para dibujar.'}</p>
+                  : modo === 'poligono' ? 'Marca los puntos de la zona haciendo clic en el mapa.' : modo === 'isocrona' ? 'Haz clic en el punto de partida o en un proyecto.' : modo ? 'Arrastra sobre el mapa para dibujar.' : 'Elige una herramienta para dibujar.'}</p>
               <div className="fila-botones">
                 <button type="button" className="area-btn primary" disabled={!listo} onClick={consultar}>Consultar POIs</button>
                 <button type="button" className="area-btn" disabled={!puedeDeshacer} aria-label="Deshacer" title="Deshacer (Ctrl+Z)" onClick={() => editor.current.deshacer()}><Icono n="deshacer" /></button>
@@ -102,6 +124,15 @@ export function Barrio({ visor, menu }) {
               <button type="button" className="area-btn primary" onClick={() => setEditando(true)}>Ajustar zona</button>
               <button type="button" className="area-btn cancel" onClick={borrar}>Borrar</button>
             </div>}
+          </section>
+          <section>
+            <h2>Proyectos</h2>
+            {proyectos.length ? <>
+              <Check valor={verProy} onChange={setVerProy}>{`Ver ${plural(proyectos.length, 'proyecto')} en el mapa`}</Check>
+              <Selector label="Zona desde un proyecto" valor="" onChange={desdeProyecto}
+                opciones={[['', 'Elegir…'], ...proyectos.map((p, i) => [i, `${p.nombre} · ${p.mercado}`])]} />
+              <p className="hint">Se arma con la herramienta elegida (radio, rectángulo o isócrona). También puedes hacer clic en el proyecto en el mapa.</p>
+            </> : <p className="hint">Carga datos en otro visor (Venta, Renta, Oficinas…) y aquí aparecerán sus proyectos para armar zonas desde ellos.</p>}
           </section>
           {poi && <section>
             <h2>{poi.total} puntos de interés</h2>

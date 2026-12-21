@@ -22,9 +22,14 @@ export async function contornoComuna(comuna) {
   if (!geo) throw new Error(`No se encontró el contorno para la comuna de ${comuna}.`);
   const anillo = geo.type === 'Polygon' ? geo.coordinates[0]
     : geo.coordinates.map(p => p[0]).reduce((a, b) => b.length > a.length ? b : a);
-  const paso = Math.ceil(anillo.length / 80);
-  const pts = anillo.slice(0, -1).filter((_, i) => i % paso === 0).map(([lng, lat]) => ({ lat, lng }));
+  const pts = reducir(anillo);
   return [...pts, { ...pts[0] }];
+}
+
+/** Anillo GeoJSON [[lng, lat]] → ~80 puntos {lat, lng}: Inciti acepta menos de 100. */
+export function reducir(anillo) {
+  const paso = Math.ceil(anillo.length / 80); // ponytail: salta puntos parejo; Douglas-Peucker si se notan cortes en bordes finos
+  return anillo.slice(0, -1).filter((_, i) => i % paso === 0).map(([lng, lat]) => ({ lat, lng }));
 }
 
 /** Círculo aproximado por 36 puntos. */
