@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { avisar, confirmar } from '../../../shared/aviso.js';
 import { contornoComuna } from '../lib/geo.js';
-import { plural } from '../lib/util.js';
+import { norm, plural } from '../lib/util.js';
 import { useEscape } from '../lib/teclado.js';
 import { AreaDibujada, PorComuna, SelectorComuna } from './Area.jsx';
 import { CargandoConsulta } from './Cargando.jsx';
@@ -125,11 +125,14 @@ function VistaPrevia({ visor, entidades, rq, onVolver, onCargar }) {
 }
 
 function Recurrentes({ RQ, onEjecutar, onRedibujar, onVolver }) {
-  const [todas, setTodas] = useState(RQ.getQueries()), [dueno, setDueno] = useState(null), [form, setForm] = useState(null);
+  const [todas, setTodas] = useState(RQ.getQueries()), [dueno, setDueno] = useState(null), [form, setForm] = useState(null), [busca, setBusca] = useState('');
   useEffect(() => RQ.onChange(q => setTodas([...q])), [RQ]);
   const nombreDueno = q => q.ownerName || q.ownerEmail || 'otro usuario';
   const otros = new Map(todas.filter(q => !RQ.isOwner(q)).map(q => [q.ownerUid, nombreDueno(q)]));
-  const lista = todas.filter(q => !dueno || (dueno === 'mias' ? RQ.isOwner(q) : q.ownerUid === dueno));
+  // Busca en el nombre, la comuna y el dueño, sin tildes ni mayúsculas.
+  const texto = norm(busca.trim());
+  const lista = todas.filter(q => (!dueno || (dueno === 'mias' ? RQ.isOwner(q) : q.ownerUid === dueno))
+    && (!texto || norm([q.label, q.comuna, nombreDueno(q)].join(' ')).includes(texto)));
 
   const guardar = async e => {
     e.preventDefault();
@@ -151,7 +154,10 @@ function Recurrentes({ RQ, onEjecutar, onRedibujar, onVolver }) {
     <div className="recurrentes">
       <div className="rq-header">
         <h2>Consultas Recurrentes</h2>
-        <div className="rq-header-actions"><button type="button" className="area-btn cancel" onClick={onVolver}>Volver</button></div>
+        <div className="rq-header-actions">
+          <input type="search" className="rq-busca" placeholder="Buscar consulta…" aria-label="Buscar consulta" autoFocus value={busca} onChange={e => setBusca(e.target.value)} />
+          <button type="button" className="area-btn cancel" onClick={onVolver}>Volver</button>
+        </div>
       </div>
       {otros.size > 0 && <div className="rq-user-filter">
         {[[null, 'Todos'], ['mias', 'Mías'], ...otros].map(([k, t]) => <button key={k} type="button" className={`rq-user-filter-btn${dueno === k ? ' active' : ''}`} onClick={() => setDueno(k)}>{t}</button>)}
@@ -176,6 +182,7 @@ function Recurrentes({ RQ, onEjecutar, onRedibujar, onVolver }) {
             </div>
           );
         })}
+        {texto && !lista.length && <p className="hint">Ninguna consulta coincide con "{busca.trim()}".</p>}
         <button type="button" className="rq-card-add" onClick={() => setForm({ label: '', type: 'comuna', comuna: '' })}><Icono n="mas" /> Nueva consulta</button>
       </div>
       {form && <Dialogo titulo={`${form.id ? 'Editar' : 'Nueva'} consulta recurrente`} onCerrar={() => setForm(null)}>

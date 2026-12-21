@@ -38,7 +38,7 @@ test('filtros', () => {
 });
 
 test('filtro guardado: ida y vuelta, y limpia lo que no trae', () => {
-  const F = { ...base, multi: { tipologia: ['2D'] }, ranges: { ...base.ranges, ufm2: { min: 75, max: null } }, excluidos: ['Alto'] };
+  const F = { ...base, multi: { tipologia: ['2D'] }, ranges: { ...base.ranges, ufm2: { min: 75, max: null } }, excluidos: ['Alto'], freshMin: '2025-Q2' };
   const data = JSON.parse(JSON.stringify(serializar(F)));
   assert.deepEqual(cargar(base, data, defs, filas), F);
   assert.deepEqual(cargar(F, { multi: { tipologia: ['9D'] }, excludedProyectos: null }, defs, filas).multi.tipologia, []);
