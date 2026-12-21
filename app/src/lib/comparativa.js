@@ -54,7 +54,7 @@ export function tiposVisibles(mp, F, filas, cols, visor) {
   const presentes = new Set(sel.length || !cols.tipo ? [] : filas.map(r => visor.tipoDe(r[cols.tipo])));
   return mp.tipologias.filter(t => {
     if (!t.nombre) return false;
-    if (sel.length) return sel.some(s => s === t.nombre || (s !== 'S' && fmtTipo(s) === fmtTipo(t.nombre)));
-    return !cols.tipo || presentes.has(fmtTipo(t.nombre)) || (t.nombre === 'S' && presentes.has('1D'));
+    if (sel.length) return sel.some(s => s === t.nombre || (s !== 'S' && visor.tipoDe(s) === visor.tipoDe(t.nombre)));
+    return !cols.tipo || presentes.has(visor.tipoDe(t.nombre)) || (t.nombre === 'S' && presentes.has('1D'));
   });
 }

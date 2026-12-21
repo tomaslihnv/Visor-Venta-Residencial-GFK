@@ -122,7 +122,9 @@ export function Absorcion({ ctx }) {
     const ver = ops.series;
     if (!porMes.size || !SERIES_ABS.some(([k]) => ver[k])) return null;
     // Por trimestre: ventas del trimestre, oferta promedio de sus meses y % = absorción mensual promedio.
-    const m = [...porMes.values()].map(x => ({ ...x, pct: pctAbsorcion(x.ventas, x.disp), disp: Math.round(x.disp / x.meses.size) }));
+    // Un trimestre con menos de 3 meses de datos (el último, casi siempre) se marca: sus ventas no son del trimestre completo.
+    const m = [...porMes.values()].map(x => ({ ...x, pct: pctAbsorcion(x.ventas, x.disp), disp: Math.round(x.disp / x.meses.size),
+      mes: ops.periodo === 'trimestre' && x.meses.size < 3 ? `${x.mes} (${x.meses.size === 1 ? '1 mes' : '2 meses'})` : x.mes }));
     const linea = (label, data, color, yAxisID, extra) => ({ type: 'line', label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, tension: 0.15, yAxisID, ...extra });
     const datasets = [
       ver.disp && { type: 'bar', label: 'Unidades disponibles (oferta)', data: m.map(x => x.disp), backgroundColor: alfa('#3b82f6', 0.55), borderColor: '#3b82f6', borderWidth: 1, borderRadius: 2, yAxisID: 'y', order: 3 },
@@ -145,7 +147,7 @@ export function Absorcion({ ctx }) {
       options: {
         layout: { padding: { top: 20 } },
         interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { labels: fuente(ops.fs) }, rotulosPct: { fs: ops.fs }, tooltip: { callbacks: { label: i => ` ${i.dataset.label}: ${i.raw == null ? '—' : i.raw.toLocaleString('es-CL')}${i.dataset.yAxisID === 'y3' && i.raw != null ? '%' : ''}` } } },
+        plugins: { legend: { labels: fuente(ops.fs) }, rotulosPct: { fs: ops.fs }, tooltip: { titleFont: { size: ops.fs }, bodyFont: { size: ops.fs }, callbacks: { label: i => ` ${i.dataset.label}: ${i.raw == null ? '—' : i.raw.toLocaleString('es-CL')}${i.dataset.yAxisID === 'y3' && i.raw != null ? '%' : ''}` } } },
         scales: {
           x: { title: { display: true, text: ops.periodo === 'trimestre' ? 'Trimestre' : 'Mes', ...fuente(ops.fs) }, ticks: { maxRotation: 45, autoSkip: false, ...fuente(ops.fs) }, grid: { display: ops.grilla } },
           ...scales,
