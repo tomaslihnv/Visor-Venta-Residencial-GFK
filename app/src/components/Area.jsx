@@ -6,6 +6,7 @@ import { dec, plural } from '../lib/util.js';
 import { useAtajos } from '../lib/teclado.js';
 import { useCapaBase } from './bases.jsx';
 import { HERRAMIENTAS, useEditor } from './dibujo.js';
+import { OpcionesIsocrona, useIsocrona } from './Isocrona.jsx';
 import { Icono } from './Icono.jsx';
 
 export const SelectorComuna = ({ valor, onChange, ...props }) => (
@@ -41,7 +42,9 @@ export function AreaDibujada({ guardada, mp, onConsultar, onGuardar, onVolver })
     ? guardada.polygon?.length >= 3 ? { tipo: 'poligono', pts: abrir(guardada.polygon) } : null
     : ultima);
   const mapa = useMapa(div, { centro: mp.coords, ajustar: inicial?.pts });
-  const [editor, { modo, trazando, vertices, forma, puedeDeshacer }] = useEditor(mapa, true, { modo: inicial ? null : 'poligono', forma: inicial });
+  const [iso, setIso] = useIsocrona();
+  const [editor, dib] = useEditor(mapa, true, { modo: inicial ? null : 'poligono', forma: inicial }, iso);
+  const { modo, trazando, vertices, forma, puedeDeshacer } = dib;
   const [busca, setBusca] = useState(''), [aviso, setAviso] = useState(null), lugar = useRef(null);
   useEffect(() => { if (!guardada && forma) ultima = forma; }, [forma, guardada]);
 
@@ -55,9 +58,9 @@ export function AreaDibujada({ guardada, mp, onConsultar, onGuardar, onVolver })
   const consultar = () => listo && onConsultar(forma.pts);
   useAtajos({ Enter: consultar }, !!listo);
 
-  const radioEn = centro => {
-    const km = forma?.tipo === 'radio' ? forma.km : 1;
-    editor.current.radio(centro, km);
+  // La herramienta elegida (radio, rectángulo o isócrona) armada desde ese punto; con polígono, un radio de 1 km.
+  const desdeEn = centro => {
+    editor.current.desde(centro);
     mapa.current.flyTo(centro, 14, { duration: 0.6 });
   };
   const buscar = async e => {
@@ -72,7 +75,7 @@ export function AreaDibujada({ guardada, mp, onConsultar, onGuardar, onVolver })
     lugar.current?.remove();
     lugar.current = L.circleMarker(c, { radius: 6, color: '#f59e0b', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(q).addTo(mapa.current);
     // Con la herramienta Radio el área queda armada en el lugar: se puede hacer todo sin mouse.
-    if (modo === 'radio' || forma?.tipo === 'radio') radioEn(c); else mapa.current.flyTo(c, 15, { duration: 0.6 });
+    if ((modo && modo !== 'poligono') || (forma && forma.tipo !== 'poligono')) desdeEn(c); else mapa.current.flyTo(c, 15, { duration: 0.6 });
   };
 
   return (
@@ -85,7 +88,8 @@ export function AreaDibujada({ guardada, mp, onConsultar, onGuardar, onVolver })
         <div className="grupo" role="group" aria-label="Herramientas de dibujo">
           {HERRAMIENTAS.map(([id, t, k]) => <button key={id} type="button" className="area-btn" aria-pressed={modo === id} title={`Tecla ${k}`} onClick={() => editor.current.usar(modo === id ? null : id)}><Icono n={id} /> {t}</button>)}
         </div>
-        {mp.coords && <button type="button" className="area-btn" title={`Área circular alrededor de ${mp.nombre}`} onClick={() => radioEn(mp.coords)}><Icono n="casa" /> Radio en Mi Proyecto</button>}
+        {mp.coords && <button type="button" className="area-btn" title={`Radio, rectángulo o isócrona (la herramienta elegida) desde ${mp.nombre}`} onClick={() => desdeEn(mp.coords)}><Icono n="casa" /> Desde Mi Proyecto</button>}
+        <OpcionesIsocrona iso={iso} setIso={setIso} dib={dib} />
         <div className="grupo">
           <button type="button" className="area-btn" disabled={!puedeDeshacer} title="Ctrl+Z o retroceso" onClick={() => editor.current.deshacer()}><Icono n="deshacer" /> Deshacer</button>
           <button type="button" className="area-btn" disabled={!forma} onClick={() => { editor.current.limpiar(); editor.current.usar('poligono'); }}>Borrar</button>
@@ -103,7 +107,7 @@ export function AreaDibujada({ guardada, mp, onConsultar, onGuardar, onVolver })
                 : <> · {plural(zonas, 'consulta')} a Inciti · Arrastra los puntos para ajustar.</>}
           </> : trazando && modo === 'poligono' ? <><strong>{plural(vertices, 'punto')}</strong> · {vertices < 3 ? 'mínimo 3' : 'clic en el primero o Enter para cerrar'}</>
             : modo === 'poligono' ? 'Marca los puntos del área haciendo clic en el mapa.'
-              : modo ? 'Arrastra sobre el mapa para dibujar.' : 'Elige una herramienta para dibujar.'}
+              : modo === 'isocrona' ? 'Haz clic en el punto de partida.' : modo ? 'Arrastra sobre el mapa para dibujar.' : 'Elige una herramienta para dibujar.'}
         </div>
         {listo && forma.tipo === 'radio' && <label className="campo-km">Radio
           <input key={forma.km} type="number" min="0.1" max="20" step="0.1" defaultValue={+forma.km.toFixed(2)}

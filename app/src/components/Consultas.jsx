@@ -17,7 +17,7 @@ import { Dialogo } from './ui.jsx';
 export function Consultas({ visor, mp, pantalla, setPantalla, RQ, onDatos, onCerrar }) {
   const [paso, setPaso] = useState(null); // { texto } mientras consulta
   const [error, setError] = useState(null);
-  const [previa, setPrevia] = useState(null); // { entidades, rq }
+  const [previa, setPrevia] = useState(null); // { entidades, rq, poligono }
   const [rqDibujo, setRqDibujo] = useState(null); // consulta recurrente a la que se le está dibujando el área
   const turno = useRef(0); // descarta respuestas de consultas que el usuario ya abandonó
   useEffect(() => () => { turno.current++; }, []);
@@ -37,7 +37,7 @@ export function Consultas({ visor, mp, pantalla, setPantalla, RQ, onDatos, onCer
       const entidades = await visor.api.queryArea({ polygons: [poligono], onProgress: texto => vigente() && setPaso({ texto }) });
       if (!vigente()) return;
       if (!entidades.length) throw new Error('No hay proyectos dentro del área consultada.');
-      setPrevia({ entidades, rq });
+      setPrevia({ entidades, rq, poligono });
     } catch (err) {
       console.error('[Inciti]', err);
       if (vigente()) setError(err.message);
@@ -52,7 +52,7 @@ export function Consultas({ visor, mp, pantalla, setPantalla, RQ, onDatos, onCer
     if (previa.rq && RQ.isOwner(previa.rq))
       RQ.updateQuery(previa.rq.id, { rememberedSelection: sel.map(clave), lastRunAt: new Date().toISOString() })
         .catch(err => console.error('[Consultas recurrentes]', err));
-    onDatos(filas, sel);
+    onDatos(filas, sel, previa.poligono);
   }
 
   const volver = () => {

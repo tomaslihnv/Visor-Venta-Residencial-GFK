@@ -5,9 +5,10 @@ import { dec, entero, esc, findCol, ordenTipologia, plural, promedio } from '../
 import { comoBoton, useDeshacer, useEscape } from '../lib/teclado.js';
 import { SelectorBase, useBase, useCapaBase } from './bases.jsx';
 import { HERRAMIENTAS, useEditor } from './dibujo.js';
+import { OpcionesIsocrona, useIsocrona } from './Isocrona.jsx';
 import { BotonCopiarTabla } from './Copiar.jsx';
 import { Icono } from './Icono.jsx';
-import { Capa, Flotante, Segmentado, seguirPuntero } from './ui.jsx';
+import { Capa, Deslizador, Flotante, Segmentado, seguirPuntero } from './ui.jsx';
 
 const ESCALA = [[239, 68, 68], [245, 158, 11], [34, 197, 94], [59, 130, 246]]; // barato → caro
 function colorValor(v, min, max) {
@@ -124,10 +125,19 @@ export function Mapa({ ctx, activo, estadoGeo, onZona, onDeshacer }) {
   }, [activo, puntos, ctx.raw]);
 
   // ── Selección por zona ──
-  const [editor, dib] = useEditor(mapa, seleccionando && activo, { modo: 'poligono' });
+  const [iso, setIso] = useIsocrona();
+  const [editor, dib] = useEditor(mapa, seleccionando && activo, { modo: 'poligono' }, iso);
   const zona = dib.trazando ? null : dib.forma?.pts;
   useEscape(() => setSeleccionando(false), seleccionando && activo);
   useDeshacer(() => onDeshacer(), !!onDeshacer && activo && !seleccionando);
+
+  // La zona que se consultó a Inciti, con la intensidad que se elija.
+  const verArea = !!ctx.area && widget.area !== false, intensidad = widget.intensidad ?? 15;
+  useEffect(() => {
+    if (!verArea) return;
+    const capa = L.polygon(ctx.area, { color: '#96323C', weight: 2, fillColor: '#96323C', fillOpacity: intensidad / 100, opacity: Math.min(1, 0.4 + intensidad / 100), interactive: false }).addTo(mapa.current);
+    return () => capa.remove();
+  }, [verArea, ctx.area, intensidad]);
 
   useEffect(() => {
     if (!marcada) return;
@@ -167,6 +177,8 @@ export function Mapa({ ctx, activo, estadoGeo, onZona, onDeshacer }) {
               <Capa activo={widget.filtros} onClick={() => alternar('filtros')}>Filtros ({ctx.resumen.length})</Capa>
               <Capa activo={widget.resumen} onClick={() => alternar('resumen')}>Resumen</Capa>
               <Capa activo={lista} title="La lista de proyectos de la derecha" onClick={() => setLista(!lista)}>Lista</Capa>
+              {ctx.area && <Capa activo={verArea} title="El área que se consultó a Inciti" onClick={() => setWidget({ ...widget, area: !verArea })}>Zona consultada</Capa>}
+              {verArea && <Deslizador label="Intensidad" min={0} max={60} valor={intensidad} texto={`${intensidad}%`} onChange={v => setWidget({ ...widget, intensidad: v })} />}
             </div>
             <button type="button" aria-pressed={seleccionando} className={`map-mode-btn${seleccionando ? ' active' : ''}`} title="Dibuja un área para mantener o excluir proyectos. Esc para salir." onClick={() => setSeleccionando(!seleccionando)}><Icono n="zona" /> Seleccionar zona</button>
             {onDeshacer && <button type="button" className="map-mode-btn map-undo-btn" title="Deshacer la última selección (Ctrl+Z)" onClick={onDeshacer}><Icono n="deshacer" /> Deshacer</button>}
@@ -188,7 +200,8 @@ export function Mapa({ ctx, activo, estadoGeo, onZona, onDeshacer }) {
               <div className="grupo" role="group" aria-label="Herramientas de dibujo">{HERRAMIENTAS.map(([id, t, k]) =>
                 <button key={id} type="button" className="area-btn" aria-label={t} aria-pressed={dib.modo === id} title={`${t} (tecla ${k})`} onClick={() => editor.current.usar(id)}><Icono n={id} /></button>)}
                 <button type="button" className="area-btn" aria-label="Deshacer" title="Deshacer (Ctrl+Z)" disabled={!dib.puedeDeshacer} onClick={() => editor.current.deshacer()}><Icono n="deshacer" /></button></div>
-              <div className="map-sel-count" aria-live="polite">{zona ? `${plural(enZona.length, 'proyecto')} en la zona` : 'Dibuja la zona en el mapa'}</div>
+              <OpcionesIsocrona iso={iso} setIso={setIso} dib={dib} />
+              <div className="map-sel-count" aria-live="polite">{zona ? `${plural(enZona.length, 'proyecto')} en la zona` : dib.modo === 'isocrona' ? 'Haz clic en el punto de partida' : 'Dibuja la zona en el mapa'}</div>
               <button type="button" className="sel-btn sel-btn-keep" disabled={!enZona.length} onClick={() => resolver(true)}>Mantener solo estos</button>
               <button type="button" className="sel-btn sel-btn-excl" disabled={!enZona.length} onClick={() => resolver(false)}>Excluir estos</button>
               <label className="sel-check-row"><input type="checkbox" checked={dejar} onChange={e => setDejar(e.target.checked)} /><span>Dejar zona marcada</span></label>

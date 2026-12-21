@@ -43,6 +43,22 @@ def preflight(path):
     return _cors(jsonify({}))
 
 
+@app.route("/isocrona", methods=["POST"])
+def isocrona():
+    # Igual que el Worker: la key de OpenRouteService (ORS_API_KEY en .env) no llega al navegador.
+    b = request.get_json()
+    try:
+        r = requests.post(
+            f"https://api.openrouteservice.org/v2/isochrones/{b['perfil']}",
+            json={"locations": [[b["lng"], b["lat"]]], "range": [round(b["minutos"] * 60)], "range_type": "time"},
+            headers={"Authorization": os.getenv("ORS_API_KEY", "").strip()},
+            timeout=60,
+        )
+        return (r.content, r.status_code, {"Content-Type": "application/json"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
 @app.route("/<path:path>", methods=["POST"])
 def proxy(path):
     url = f"{INCITI_BASE}/{path}"

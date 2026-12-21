@@ -6,7 +6,7 @@ import { descargarExcel } from '../lib/excel.js';
 import { monthKeyToQuarter, ordenTipologia, plural, quarterSortKey } from '../lib/util.js';
 import { PanelGrafico } from './Graficos.jsx';
 import { Icono } from './Icono.jsx';
-import { Boton, Selector, useOpciones } from './ui.jsx';
+import { Boton, Capa, Check, Selector, useOpciones } from './ui.jsx';
 
 const SoloApi = () => <p className="hint">Esta vista solo está disponible para proyectos consultados a Inciti (por área, comuna o consulta recurrente): el Excel no trae el histórico mensual.</p>;
 
@@ -68,46 +68,66 @@ function serieMensual(entidades, filas) {
   return [...acum.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
+const pctAbsorcion = (ventas, disp) => disp > 0 ? +(ventas / disp * 100).toFixed(1) : null;
+
+// Lo que se puede mostrar u ocultar en el gráfico de absorción.
+const SERIES_ABS = [
+  ['disp', 'Oferta'], ['ventas', 'Ventas'], ['pct', '% Absorción'], ['precio', 'Precio'],
+];
+
 export function Absorcion({ ctx }) {
-  const [ops, set] = useOpciones('absorcion', { prop: 'auto' });
+  const [ops, set] = useOpciones('absorcion', { prop: 'auto', desde: '', hasta: '', grilla: true, series: { disp: true, ventas: true, pct: true, precio: true } });
   const [sel, setSel] = useState([]);
   const { entidades, filas } = ctx;
   const serie = useMemo(() => serieMensual(entidades, filas), [entidades, filas]);
   const tipos = useMemo(() => [...new Set(serie.map(s => s.tipo))].sort(ordenTipologia), [serie]);
+  const meses = useMemo(() => [...new Map(serie.map(s => [s.key, s.mes]))].sort(([a], [b]) => a.localeCompare(b)), [serie]);
   const config = useMemo(() => {
-    const activos = sel.filter(t => tipos.includes(t)), meses = new Map();
+    const activos = sel.filter(t => tipos.includes(t)), porMes = new Map();
     for (const s of serie) {
       if (activos.length && !activos.includes(s.tipo)) continue;
-      const m = meses.get(s.key) ?? { mes: s.mes, disp: 0, ventas: 0, precio: 0, n: 0 };
+      if ((ops.desde && s.key < ops.desde) || (ops.hasta && s.key > ops.hasta)) continue;
+      const m = porMes.get(s.key) ?? { mes: s.mes, disp: 0, ventas: 0, precio: 0, n: 0 };
       for (const k of ['disp', 'ventas', 'precio', 'n']) m[k] += s[k];
-      meses.set(s.key, m);
+      porMes.set(s.key, m);
     }
-    if (!meses.size) return null;
-    const m = [...meses.values()];
+    const ver = ops.series;
+    if (!porMes.size || !SERIES_ABS.some(([k]) => ver[k])) return null;
+    const m = [...porMes.values()];
     const linea = (label, data, color, yAxisID, extra) => ({ type: 'line', label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, tension: 0.15, yAxisID, ...extra });
-    const eje = (text, position, extra) => ({ type: 'linear', position, beginAtZero: true, title: { display: true, text }, ticks: { precision: 0 }, grid: { drawOnChartArea: position === 'left' }, ...extra });
+    const datasets = [
+      ver.disp && { type: 'bar', label: 'Unidades disponibles (oferta)', data: m.map(x => x.disp), backgroundColor: alfa('#3b82f6', 0.55), borderColor: '#3b82f6', borderWidth: 1, borderRadius: 2, yAxisID: 'y', order: 3 },
+      ver.ventas && linea('Ventas netas del mes', m.map(x => x.ventas), '#16a34a', 'y1', { order: 2 }),
+      ver.pct && linea('% Absorción (ventas / oferta)', m.map(x => pctAbsorcion(x.ventas, x.disp)), '#7c3aed', 'y3', { spanGaps: true, pointRadius: 2, order: 1 }),
+      ver.precio && linea('Precio promedio (Ticket UF)', m.map(x => x.n ? +(x.precio / x.n).toFixed(1) : null), '#f59e0b', 'y2', { borderDash: [5, 3], spanGaps: true, order: 0 }),
+    ].filter(Boolean);
+    // Solo los ejes de lo que se ve; el primero va a la izquierda y es el único que dibuja la cuadrícula.
+    const titulos = { y: 'Unidades disponibles', y1: 'Ventas netas del mes', y3: '% Absorción', y2: 'Precio promedio (UF)' };
+    const ids = Object.keys(titulos).filter(id => datasets.some(d => d.yAxisID === id));
+    const scales = Object.fromEntries(ids.map((id, i) => [id, {
+      type: 'linear', position: i ? 'right' : 'left', beginAtZero: id !== 'y2', title: { display: true, text: titulos[id] },
+      ticks: id === 'y3' ? { callback: v => `${v}%` } : { precision: 0 },
+      grid: { display: ops.grilla, drawOnChartArea: !i },
+    }]));
     return {
       type: 'bar',
-      data: { labels: m.map(x => x.mes), datasets: [
-        { type: 'bar', label: 'Unidades disponibles (oferta)', data: m.map(x => x.disp), backgroundColor: alfa('#3b82f6', 0.55), borderColor: '#3b82f6', borderWidth: 1, borderRadius: 2, yAxisID: 'y', order: 2 },
-        linea('Ventas netas del mes', m.map(x => x.ventas), '#16a34a', 'y1', { order: 1 }),
-        linea('Precio promedio (Ticket UF)', m.map(x => x.n ? +(x.precio / x.n).toFixed(1) : null), '#f59e0b', 'y2', { borderDash: [5, 3], spanGaps: true, order: 0 }),
-      ] },
+      data: { labels: m.map(x => x.mes), datasets },
       options: {
         interaction: { mode: 'index', intersect: false },
+        plugins: { tooltip: { callbacks: { label: i => ` ${i.dataset.label}: ${i.raw == null ? '—' : i.raw.toLocaleString('es-CL')}${i.dataset.yAxisID === 'y3' && i.raw != null ? '%' : ''}` } } },
         scales: {
-          x: { title: { display: true, text: 'Mes' }, ticks: { maxRotation: 45, maxTicksLimit: 24 }, grid: { display: false } },
-          y: eje('Unidades disponibles', 'left'), y1: eje('Ventas netas del mes', 'right'),
-          y2: eje('Precio promedio (UF)', 'right', { beginAtZero: false }),
+          x: { title: { display: true, text: 'Mes' }, ticks: { maxRotation: 45, autoSkip: false }, grid: { display: ops.grilla } },
+          ...scales,
         },
       },
     };
-  }, [serie, tipos, sel]);
+  }, [serie, tipos, sel, ops.desde, ops.hasta, ops.grilla, ops.series]);
 
   if (!entidades.length) return <SoloApi />;
   // El Excel lleva siempre todas las tipologías, una por hoja, aunque el gráfico muestre solo algunas.
   const exportar = () => descargarExcel(Object.fromEntries(tipos.map(t => [t, serie.filter(s => s.tipo === t).map(s => ({
     'Mes': s.mes, 'Período Key': s.key, 'Unidades Disponibles': s.disp, 'Ventas Netas': s.ventas,
+    '% Absorción': pctAbsorcion(s.ventas, s.disp),
     'Precio Promedio (UF)': s.n ? +(s.precio / s.n).toFixed(1) : null,
   }))])), `absorcion_por_tipologia_${Date.now()}.xlsx`);
   return <PanelGrafico config={config} ops={ops} set={set} resumen={ctx.resumen} controles={<>
@@ -115,6 +135,10 @@ export function Absorcion({ ctx }) {
       <Boton activo={!sel.length} onClick={() => setSel([])}>Todas</Boton>
       {tipos.map(t => <Boton key={t} activo={sel.includes(t)} onClick={() => setSel(sel.includes(t) ? sel.filter(x => x !== t) : [...sel, t])}>{t}</Boton>)}
     </div>
+    <Selector label="Desde" valor={ops.desde} opciones={[['', 'Inicio'], ...meses]} onChange={desde => set({ desde })} />
+    <Selector label="Hasta" valor={ops.hasta} opciones={[['', 'Fin'], ...meses]} onChange={hasta => set({ hasta })} />
     <button type="button" className="ctrl-opts-btn" disabled={!tipos.length} title="Una hoja por tipología, con la serie mensual" onClick={exportar}><Icono n="bajar" /> Exportar XLSX</button>
-  </>} />;
+  </>} capas={SERIES_ABS.map(([k, label]) =>
+    <Capa key={k} activo={ops.series[k]} onClick={() => set({ series: { ...ops.series, [k]: !ops.series[k] } })}>{label}</Capa>)}
+  visual={<Check valor={ops.grilla} onChange={grilla => set({ grilla })}>Cuadrícula</Check>} />;
 }

@@ -15,3 +15,5 @@ ALLOWED_EMAIL_DOMAIN = "situ.cl"
 
 # INCITI_API_KEY se define como secret (nunca en este archivo):
 #   npx wrangler secret put INCITI_API_KEY
+# ORS_API_KEY (isócronas de OpenRouteService) también es secret:
+#   npx wrangler secret put ORS_API_KEY
