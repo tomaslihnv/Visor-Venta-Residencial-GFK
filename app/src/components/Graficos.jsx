@@ -130,7 +130,7 @@ export function Dispersion({ ctx }) {
       controles={<>
         {xs.length > 1 && <Selector label="Eje X" valor={ops.x} opciones={comoOpciones(xs)} onChange={x => set({ x, marcas: [] })} />}
         {ys.length > 1 && <Selector label="Eje Y" valor={ops.y} opciones={comoOpciones(ys)} onChange={y => set({ y })} />}
-        {tipos.length > 1 && <Selector label={ctx.visor.claveTipo ? 'Programa' : 'Tipología'} valor={tipos.includes(ops.tipo) ? ops.tipo : ''} opciones={[['', 'Todas'], ...tipos.map(t => [t, t])]} onChange={tipo => set({ tipo })} />}
+        {tipos.length > 1 && <Selector label="Tipología" valor={tipos.includes(ops.tipo) ? ops.tipo : ''} opciones={[['', 'Todas'], ...tipos.map(t => [t, t])]} onChange={tipo => set({ tipo })} />}
       </>}
       capas={<>
         <Capa activo={ops.tendencia} onClick={() => set({ tendencia: !ops.tendencia })}>Tendencia</Capa>
