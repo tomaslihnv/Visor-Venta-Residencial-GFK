@@ -105,7 +105,7 @@ export default {
       if (!env.ORS_API_KEY) return json({ error: 'Falta configurar ORS_API_KEY en el Worker.' }, 500, cors);
       let r;
       try {
-        r = await fetch(`https://api.openrouteservice.org/v2/isochrones/${perfil}`, {
+        r = await fetch(`https://api.heigit.org/openrouteservice/v2/isochrones/${perfil}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': env.ORS_API_KEY },
           body: JSON.stringify({ locations: [[lng, lat]], range: [Math.round(minutos * 60)], range_type: 'time' }),

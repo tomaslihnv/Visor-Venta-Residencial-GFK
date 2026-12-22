@@ -49,7 +49,7 @@ def isocrona():
     b = request.get_json()
     try:
         r = requests.post(
-            f"https://api.openrouteservice.org/v2/isochrones/{b['perfil']}",
+            f"https://api.heigit.org/openrouteservice/v2/isochrones/{b['perfil']}",
             json={"locations": [[b["lng"], b["lat"]]], "range": [round(b["minutos"] * 60)], "range_type": "time"},
             headers={"Authorization": os.getenv("ORS_API_KEY", "").strip()},
             timeout=60,
