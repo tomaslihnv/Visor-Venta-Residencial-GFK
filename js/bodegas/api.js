@@ -123,6 +123,8 @@ export async function queryArea({ polygons, onProgress } = {}) {
   const seen    = new Map();
   let   fetched = 0;
 
+  let caidas = 0;
+
   for (const cell of cells) {
     if (total > 1) onProgress?.(`Consultando zona ${++fetched} de ${total}…`);
     let payload;
@@ -132,6 +134,8 @@ export async function queryArea({ polygons, onProgress } = {}) {
       console.warn('[Inciti/bodegas] Error en sub-zona:', err.message);
       continue;
     }
+    // Fuente caída (failedModules): no es lo mismo que un área sin datos, conviene reintentar.
+    if ([].concat(payload.failedModules ?? []).includes('projects') || payload.failedModules?.projects) { caidas++; continue; }
     if (payload.modulesAvailable?.projects === false || payload.projects == null) continue;
     for (const entity of (payload.projects?.entities ?? [])) {
       const key = entity.id ?? entity.name ?? String(seen.size);
@@ -139,7 +143,7 @@ export async function queryArea({ polygons, onProgress } = {}) {
     }
   }
 
-  if (!seen.size) throw new Error('El área seleccionada no contiene bodegas en Inciti.');
+  if (!seen.size) throw new Error(caidas ? 'Inciti no pudo consultar sus proyectos en este momento (la fuente no respondió). Vuelve a intentar en unos minutos.' : 'El área seleccionada no contiene bodegas en Inciti.');
 
   const all = [...seen.values()];
   if (srcPolygon.length < 3) return all;
